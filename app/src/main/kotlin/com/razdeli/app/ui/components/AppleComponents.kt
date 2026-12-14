@@ -109,25 +109,35 @@ fun Modifier.appleClickable(
 }
 
 /**
- * Тонкая световая кромка (Specular Glass Border): чуть ярче сверху, мягче снизу.
+ * Material 3 Expressive (Android 16) Segmented List Shape:
+ * верхний элемент — 24dp сверху / 6dp снизу, средний — 6dp, нижний — 6dp сверху / 24dp снизу.
+ */
+fun expressiveListItemShape(index: Int, totalCount: Int): RoundedCornerShape {
+    val large = 24.dp
+    val small = 6.dp
+    return when {
+        totalCount <= 1 -> RoundedCornerShape(large)
+        index == 0 -> RoundedCornerShape(topStart = large, topEnd = large, bottomStart = small, bottomEnd = small)
+        index == totalCount - 1 -> RoundedCornerShape(topStart = small, topEnd = small, bottomStart = large, bottomEnd = large)
+        else -> RoundedCornerShape(small)
+    }
+}
+
+/**
+ * Тональная обводка Material 3: в Expressive разделение строится поверхностями,
+ * тонкий контур рисуется только для активного акцента.
  */
 @Composable
 fun Modifier.glassBorder(
     shape: Shape,
-    width: Dp = 0.7.dp,
+    width: Dp = 1.dp,
     accentGlow: Color? = null,
 ): Modifier {
-    val colors = LocalRazdeliColors.current
-    val brush = remember(colors.isDark, accentGlow) {
-        if (accentGlow != null) {
-            Brush.verticalGradient(listOf(accentGlow.copy(alpha = 0.55f), accentGlow.copy(alpha = 0.18f)))
-        } else if (colors.isDark) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f)))
-        } else {
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.10f)))
-        }
+    return if (accentGlow != null) {
+        this.border(width, accentGlow.copy(alpha = 0.55f), shape)
+    } else {
+        this
     }
-    return this.border(width, brush, shape)
 }
 
 fun parseHexColor(hex: String, fallback: Color = Color(0xFF5E6AD2)): Color {

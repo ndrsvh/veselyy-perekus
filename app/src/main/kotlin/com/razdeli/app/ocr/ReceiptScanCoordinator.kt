@@ -121,19 +121,19 @@ class ReceiptScanCoordinator(private val context: Context) {
             }
     }
 
-    private fun decodeScaledBitmap(uri: Uri, maxDimension: Int): Bitmap? {
+    private fun decodeScaledBitmap(uri: Uri, maxDimension: Int): Bitmap? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val maxSide = max(bounds.outWidth, bounds.outHeight)
-        if (maxSide <= 0) return null
+        if (maxSide <= 0) return@runCatching null
 
         var sampleSize = 1
         while (maxSide / sampleSize > maxDimension) {
             sampleSize *= 2
         }
         val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        return context.contentResolver.openInputStream(uri)?.use {
+        context.contentResolver.openInputStream(uri)?.use {
             BitmapFactory.decodeStream(it, null, opts)
         }
-    }
+    }.getOrNull()
 }

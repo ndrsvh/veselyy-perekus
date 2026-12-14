@@ -20,15 +20,14 @@ sealed interface OcrRunResult {
 }
 
 /**
- * Офлайн-движок кириллического PaddleOCR поверх ONNX Runtime Mobile.
- * Ожидает в [modelsDir] три файла:
- * - det.onnx (DBNet детекция текстовых областей)
- * - rec_cyrillic.onnx (CRNN распознавание кириллицы + цифр)
- * - cyrillic_dict.txt (словарь символов, по одному на строку)
+ * Офлайн-движок кириллического PaddleOCR (PP-OCRv3 mobile det + PP-OCRv5 eslav mobile rec)
+ * поверх ONNX Runtime Mobile.
+ * Автоматически распаковывает встроенные модели из assets/ocr_models/ при первом сканировании.
  */
 class PaddleOcrEngine(context: Context) {
 
-    private val modelsDir = File(context.applicationContext.filesDir, "ocr_models").apply { mkdirs() }
+    private val appContext = context.applicationContext
+    private val modelsDir = File(appContext.filesDir, "ocr_models").apply { mkdirs() }
     private val detFile = File(modelsDir, "det.onnx")
     private val recFile = File(modelsDir, "rec_cyrillic.onnx")
     private val dictFile = File(modelsDir, "cyrillic_dict.txt")
@@ -38,9 +37,26 @@ class PaddleOcrEngine(context: Context) {
     private var recSession: OrtSession? = null
     private var dictionary: List<String> = emptyList()
 
-    fun hasModels(): Boolean = detFile.isFile && recFile.isFile && dictFile.isFile
+    fun hasModels(): Boolean {
+        ensureModelsExtracted()
+        return detFile.isFile && recFile.isFile && dictFile.isFile
+    }
 
-    fun modelsDirectoryPath(): String = modelsDir.absolutePath
+    private fun ensureModelsExtracted() {
+        val assetFiles = listOf(
+            "ocr_models/det.onnx" to detFile,
+            "ocr_models/rec_cyrillic.onnx" to recFile,
+            "ocr_models/cyrillic_dict.txt" to dictFile,
+        )
+        for ((assetPath, target) in assetFiles) {
+            if (target.isFile && target.length() > 0L) continue
+            runCatching {
+                appContext.assets.open(assetPath).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+        }
+    }
 
     @Synchronized
     fun recognize(bitmap: Bitmap): OcrRunResult {
@@ -54,7 +70,7 @@ class PaddleOcrEngine(context: Context) {
                 val crop = cropSafe(bitmap, rect) ?: return@mapNotNull null
                 val (text, conf) = recognizeCrop(crop)
                 if (crop != bitmap) crop.recycle()
-                if (text.isBlank() || conf < 0.35f) null
+                if (text.isBlank() || conf < 0.45f) null
                 else OcrBox(
                     text = text,
                     xMin = rect.xMin,
@@ -79,7 +95,7 @@ class PaddleOcrEngine(context: Context) {
         }
         detSession = ortEnv.createSession(detFile.absolutePath, opts)
         recSession = ortEnv.createSession(recFile.absolutePath, opts)
-        // В PaddleOCR индекс 0 — CTC blank, затем символы словаря, затем пробел
+        // Индекс 0 — CTC blank, затем 517 символов из cyrillic_dict.txt, последний (518) — пробел
         dictionary = buildList {
             add("")
             addAll(dictFile.readLines(Charsets.UTF_8))
@@ -103,6 +119,7 @@ class PaddleOcrEngine(context: Context) {
         resized.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
         if (resized != bitmap) resized.recycle()
 
+        // PaddleOCR ожидает BGR порядок каналов + ImageNet mean/std
         val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
         val std = floatArrayOf(0.229f, 0.224f, 0.225f)
         val hw = targetW * targetH
@@ -112,9 +129,9 @@ class PaddleOcrEngine(context: Context) {
             val r = ((p ushr 16) and 0xFF) / 255f
             val g = ((p ushr 8) and 0xFF) / 255f
             val b = (p and 0xFF) / 255f
-            input[i] = (r - mean[0]) / std[0]
+            input[i] = (b - mean[0]) / std[0]
             input[hw + i] = (g - mean[1]) / std[1]
-            input[2 * hw + i] = (b - mean[2]) / std[2]
+            input[2 * hw + i] = (r - mean[2]) / std[2]
         }
 
         val inputName = session.inputNames.first()
@@ -170,8 +187,8 @@ class PaddleOcrEngine(context: Context) {
                 }
 
                 if (count >= 12 && (maxX - minX) >= 4 && (maxY - minY) >= 2) {
-                    val padX = ((maxX - minX) * 0.08f).coerceAtLeast(3f)
-                    val padY = ((maxY - minY) * 0.25f).coerceAtLeast(2f)
+                    val padX = ((maxX - minX) * 0.08f).coerceAtLeast(4f)
+                    val padY = ((maxY - minY) * 0.25f).coerceAtLeast(3f)
                     boxes += BoxRect(
                         xMin = ((minX - padX) * scaleX).coerceIn(0f, bitmap.width.toFloat()),
                         yMin = ((minY - padY) * scaleY).coerceIn(0f, bitmap.height.toFloat()),
@@ -204,9 +221,10 @@ class PaddleOcrEngine(context: Context) {
             val r = (((p ushr 16) and 0xFF) / 255f - 0.5f) / 0.5f
             val g = (((p ushr 8) and 0xFF) / 255f - 0.5f) / 0.5f
             val b = ((p and 0xFF) / 255f - 0.5f) / 0.5f
-            input[i] = r
+            // BGR порядок каналов для PP-OCRv5
+            input[i] = b
             input[hw + i] = g
-            input[2 * hw + i] = b
+            input[2 * hw + i] = r
         }
 
         val inputName = session.inputNames.first()
@@ -232,7 +250,7 @@ class PaddleOcrEngine(context: Context) {
                     bestIdx = c
                 }
             }
-            if (bestIdx != 0 && bestIdx != lastIdx && bestIdx < dictionary.size) {
+            if (bestIdx != 0 && bestIdx != lastIdx && bestVal >= 0.5f && bestIdx < dictionary.size) {
                 sb.append(dictionary[bestIdx])
                 confSum += bestVal.coerceIn(0f, 1f)
                 charCount++

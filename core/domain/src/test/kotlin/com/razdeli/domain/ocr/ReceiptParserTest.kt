@@ -80,6 +80,21 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun `merchant name with number sign is not parsed as a 1-ruble item`() {
+        val lines = listOf(
+            "ХИНКАЛЬНАЯ № 1",
+            "Хинкали говядина 720.00",
+            "Доставка 190.00",
+            "ИТОГО 910.00",
+        )
+        val parsed = HeuristicReceiptParser.parseLines(lines)
+        assertEquals("ХИНКАЛЬНАЯ № 1", parsed.merchantName)
+        assertEquals(1, parsed.items.size)
+        assertEquals(1, parsed.adjustments.size)
+        assertEquals(0L, parsed.discrepancyMinor)
+    }
+
+    @Test
     fun `detects discrepancy when OCR misses a line compared to FNS QR`() {
         val lines = listOf(
             "Хинкальная",

@@ -293,9 +293,13 @@ fun AddReceiptScreen(
                                     .clip(RoundedCornerShape(16.dp))
                                     .background(colors.ctaBg)
                                     .appleClickable(haptic = true) {
-                                        val uri = coordinator.createCaptureUri()
-                                        pendingCaptureUri = uri
-                                        takePictureLauncher.launch(uri)
+                                        runCatching {
+                                            val uri = coordinator.createCaptureUri()
+                                            pendingCaptureUri = uri
+                                            takePictureLauncher.launch(uri)
+                                        }.onFailure {
+                                            scanStatusNote = "Камера недоступна — выберите фото из галереи"
+                                        }
                                     },
                                 horizontalArrangement = Arrangement.Center,
                                 verticalAlignment = Alignment.CenterVertically,

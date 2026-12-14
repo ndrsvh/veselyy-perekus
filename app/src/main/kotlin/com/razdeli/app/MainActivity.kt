@@ -212,9 +212,14 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
                     onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
                     onQuickScanCamera = {
-                        val uri = scanCoordinator.createCaptureUri()
-                        quickCaptureUri = uri
-                        quickCameraLauncher.launch(uri)
+                        runCatching {
+                            val uri = scanCoordinator.createCaptureUri()
+                            quickCaptureUri = uri
+                            quickCameraLauncher.launch(uri)
+                        }.onFailure {
+                            viewModel.showToast("Камера недоступна, выберите фото из галереи")
+                            viewModel.navigateTo(AppScreen.AddReceipt(startManual = false), back = false)
+                        }
                     },
                     onQuickPickGallery = {
                         quickGalleryLauncher.launch(

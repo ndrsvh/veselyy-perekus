@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -617,6 +618,19 @@ fun ReceiptDetailScreen(
                 }
             }
         }
+
+        // Мягкий нижний градиент под парящей капсулой
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(112.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, colors.bg.copy(alpha = 0.88f), colors.bg)
+                    )
+                )
+        )
 
         // Нижняя парящая капсула доли активного участника
         Row(

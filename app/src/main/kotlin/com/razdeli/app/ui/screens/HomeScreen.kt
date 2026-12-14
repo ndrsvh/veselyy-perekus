@@ -71,6 +71,7 @@ import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.StatusRingIcon
 import com.razdeli.app.ui.components.appleClickable
+import com.razdeli.app.ui.components.expressiveListItemShape
 import com.razdeli.app.ui.components.glassBorder
 import com.razdeli.app.ui.components.parseHexColor
 import com.razdeli.app.ui.theme.AvatarPaletteHex
@@ -237,6 +238,19 @@ fun HomeScreen(
             onOpenGroups = { showGroupsSheet = true },
             onToggleTheme = onToggleTheme,
             onOpenSync = onOpenSync,
+        )
+
+        // Мягкий нижний градиент, чтобы текст под плавающей панелью растворялся чисто
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(116.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, colors.bg.copy(alpha = 0.88f), colors.bg)
+                    )
+                )
         )
 
         // Material 3 Expressive Floating Toolbar + Primary Camera FAB
@@ -765,7 +779,7 @@ private fun TurnHeroCard(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -789,12 +803,13 @@ private fun TurnHeroCard(
                         )
                         Text(
                             text = if (suggestedBalance < 0L) {
-                                "В минусе сильнее остальных"
+                                "Наибольший минус"
                             } else {
                                 "Все в расчёте"
                             },
                             color = colors.text2,
                             fontSize = 13.sp,
+                            maxLines = 1,
                         )
                     }
                 }
@@ -928,11 +943,8 @@ private fun BalancesCardSection(
         }
 
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .background(colors.surface1)
-                .glassBorder(cardShape),
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             members.forEachIndexed { idx, member ->
                 val bal = balances[member.memberId] ?: 0L
@@ -942,11 +954,14 @@ private fun BalancesCardSection(
                     else -> colors.text3
                 }
                 val barFraction = (abs(bal).toFloat() / maxAbsBalance.toFloat()).coerceIn(0f, 1f)
+                val rowShape = expressiveListItemShape(idx, members.size)
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                        .clip(rowShape)
+                        .background(colors.surface1)
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -958,7 +973,7 @@ private fun BalancesCardSection(
                         MemberAvatar(
                             name = member.displayName,
                             colorHex = member.avatarColorHex,
-                            size = 32.dp,
+                            size = 34.dp,
                         )
                         Text(
                             text = member.displayName,
@@ -971,13 +986,13 @@ private fun BalancesCardSection(
                         if (member.memberId == myMemberId) {
                             Text(
                                 text = "вы",
-                                color = colors.accent,
+                                color = colors.accentOnContainer,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(colors.accentSoft)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    .padding(horizontal = 8.dp, vertical = 2.dp),
                             )
                         }
                     }
@@ -989,7 +1004,7 @@ private fun BalancesCardSection(
                         Box(
                             modifier = Modifier
                                 .width(42.dp)
-                                .height(3.dp)
+                                .height(4.dp)
                                 .clip(CircleShape)
                                 .background(colors.surface3),
                         ) {
@@ -1010,13 +1025,6 @@ private fun BalancesCardSection(
                             color = balColor,
                         )
                     }
-                }
-                if (idx < members.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 60.dp),
-                        thickness = 0.5.dp,
-                        color = colors.hairline,
-                    )
                 }
             }
         }
@@ -1061,11 +1069,8 @@ private fun ReceiptsCardSection(
             }
         } else {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(colors.surface1)
-                    .glassBorder(cardShape),
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 receipts.forEachIndexed { idx, receipt ->
                     val bd = summary.receiptBreakdowns[receipt.receiptId]
@@ -1074,12 +1079,15 @@ private fun ReceiptsCardSection(
                     val doneCount = receipt.items.size - unassigned
                     val myShare = myMemberId?.let { bd?.memberConsumedMinor?.get(it) ?: 0L } ?: 0L
                     val dateText = remember(receipt.purchasedAtMs) { formatReceiptDateFast(receipt.purchasedAtMs) }
+                    val rowShape = expressiveListItemShape(idx, receipts.size)
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .appleClickable(pressedScale = 0.985f) { onOpenReceipt(receipt.receiptId) }
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                            .clip(rowShape)
+                            .background(colors.surface1)
+                            .appleClickable(pressedScale = 0.985f, haptic = true) { onOpenReceipt(receipt.receiptId) }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -1093,7 +1101,7 @@ private fun ReceiptsCardSection(
                                 Text(
                                     text = receipt.merchantName,
                                     color = colors.text,
-                                    fontSize = 15.sp,
+                                    fontSize = 15.5.sp,
                                     fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1117,7 +1125,7 @@ private fun ReceiptsCardSection(
                             Column(horizontalAlignment = Alignment.End) {
                                 FormattedMoneyText(
                                     minor = receipt.totalMinor,
-                                    fontSize = 15.sp,
+                                    fontSize = 15.5.sp,
                                     color = colors.text,
                                 )
                                 if (unassigned > 0) {
@@ -1142,13 +1150,6 @@ private fun ReceiptsCardSection(
                                 modifier = Modifier.size(17.dp),
                             )
                         }
-                    }
-                    if (idx < receipts.lastIndex) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 62.dp),
-                            thickness = 0.5.dp,
-                            color = colors.hairline,
-                        )
                     }
                 }
             }

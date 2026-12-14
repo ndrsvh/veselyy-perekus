@@ -124,8 +124,14 @@ object HeuristicReceiptParser : ReceiptParser {
 
             // Проверяем однострочную позицию с ценой в конце
             val trailingMatch = TRAILING_PRICE_REGEX.matchEntire(line)
-            val parsedAmount = trailingMatch?.groupValues?.get(2)?.let(::parseAmountMinor)
+            val rawPriceToken = trailingMatch?.groupValues?.get(2)?.trim()
             val rawLeft = trailingMatch?.groupValues?.get(1)?.trim().orEmpty()
+            val looksLikeNumberedHeader = rawLeft.endsWith("№") || rawLeft.endsWith("#")
+            val parsedAmount = if (!looksLikeNumberedHeader && rawPriceToken != null) {
+                parseAmountMinor(rawPriceToken)
+            } else {
+                null
+            }
 
             if (parsedAmount != null && parsedAmount != 0L && rawLeft.any { it.isLetter() }) {
                 pendingItemName = null
