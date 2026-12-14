@@ -143,4 +143,14 @@ class ReceiptParserTest {
         assertEquals(148_000L, parsed.expectedTotalMinor)
         assertEquals(17_000L, parsed.discrepancyMinor)
     }
+
+    @Test
+    fun `text corrector fixes common thermal printer OCR typos and homoglyphs`() {
+        assertEquals("Станд Картофель фри", ReceiptTextCorrector.cleanItemName("Станд Картоель ври"))
+        assertEquals("Соус Сырный", ReceiptTextCorrector.cleanItemName("Соус Срнй 6"))
+        assertEquals("Шефролл Джуниор", ReceiptTextCorrector.cleanItemName("еролл Дхуниор C A 33"))
+        assertEquals("0.5 Эвервесс Кола", ReceiptTextCorrector.cleanItemName("5 3вервесс Кола 22 00"))
+        assertEquals("3 шт Куриные крылышки", ReceiptTextCorrector.cleanItemName("3 т Куриные крылники"))
+        assertEquals("ООО ИНТЕРНЭШНЛ", ReceiptTextCorrector.normalizeHeaderLine("000 ИНТЕРНЭШНЛ"))
+    }
 }

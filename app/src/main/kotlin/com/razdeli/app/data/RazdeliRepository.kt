@@ -266,6 +266,41 @@ class RazdeliRepository(
         appendEventsInternal(groupId, listOf(ev), notifySync = true)
     }
 
+    fun deleteGroup(groupId: String): List<String> {
+        val removedReceiptIds = groupEventsCache[groupId]
+            ?.let { GroupStateReducer.reduce(groupId, it).receipts.keys.toList() }
+            .orEmpty()
+        db.deleteGroup(groupId)
+        storedGroups.remove(groupId)
+        groupEventsCache.remove(groupId)
+        refreshGroupList()
+        if (_activeGroupId.value == groupId) {
+            selectGroup(storedGroups.keys.firstOrNull())
+        }
+        return removedReceiptIds
+    }
+
+    fun updateMember(groupId: String, memberId: String, displayName: String, avatarColorHex: String) {
+        val me = _profile.value ?: return
+        val clean = displayName.trim()
+        if (clean.isEmpty()) return
+        val existingPubKey = _activeGroupState.value?.members?.get(memberId)?.publicKeyDer ?: ByteArray(0)
+        val ev = buildSignedEvent(
+            groupId,
+            me,
+            EventPayload.MemberUpserted(
+                memberId = memberId,
+                displayName = clean,
+                avatarColorHex = avatarColorHex,
+                publicKeyDer = existingPubKey,
+            ),
+        )
+        appendEventsInternal(groupId, listOf(ev), notifySync = true)
+        if (memberId == me.memberId) {
+            createOrUpdateProfile(clean, avatarColorHex)
+        }
+    }
+
     fun applyHabitPredictions(groupId: String, receiptId: String): Int {
         val me = _profile.value ?: return 0
         val state = _activeGroupState.value ?: return 0

@@ -85,7 +85,7 @@ object HeuristicReceiptParser : ReceiptParser {
 
     fun parseLines(rawLines: List<String>, qrData: FnsQrData? = null): ParsedReceipt {
         val lines = rawLines
-            .map { normalizeLine(it) }
+            .map { normalizeLine(ReceiptTextCorrector.normalizeHeaderLine(it)) }
             .filter { it.isNotEmpty() }
 
         // Если в чеке есть явный маркер "* КАССОВЫЙ ЧЕК * ПРИХОД *", из шапки берём только название ресторана/магазина
@@ -203,7 +203,7 @@ object HeuristicReceiptParser : ReceiptParser {
                 } else {
                     rawLeft.trimEnd('=', '-', '—', ':') to 1000
                 }
-                val cleanName = stripTaxAndFormulaTail(rawName)
+                val cleanName = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(rawName))
                 if (cleanName.any { it.isLetter() }) {
                     addClassifiedEntry(
                         name = cleanName,
@@ -217,7 +217,7 @@ object HeuristicReceiptParser : ReceiptParser {
                 // Если строка выше содержала цену-сироту ("HAC 16 163") — приклеиваем её к этому названию!
                 if (pendingOrphanPriceMinor != null) {
                     addClassifiedEntry(
-                        name = stripTaxAndFormulaTail(line),
+                        name = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(line)),
                         quantityMillis = 1000,
                         amountMinor = pendingOrphanPriceMinor,
                         items = items,

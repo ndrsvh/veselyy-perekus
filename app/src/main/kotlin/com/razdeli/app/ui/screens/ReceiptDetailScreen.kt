@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,6 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -690,57 +692,51 @@ fun ReceiptDetailScreen(
         )
 
         // Нижняя парящая капсула доли активного участника
-        Row(
+        Surface(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 14.dp)
-                .fillMaxWidth()
-                .shadow(
-                    elevation = if (colors.isDark) 22.dp else 14.dp,
-                    shape = CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.45f),
-                    spotColor = Color.Black.copy(alpha = 0.45f),
-                )
-                .clip(CircleShape)
-                .background(colors.glassPill)
-                .glassBorder(CircleShape)
-                .padding(start = 18.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            tonalElevation = 4.dp,
         ) {
-            Column {
-                Text(
-                    text = "Доля (${activeMarker?.displayName ?: myDisplayName})",
-                    color = colors.text2,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                FormattedMoneyText(
-                    minor = activeMarkerTotal,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.text,
-                )
-            }
-
             Row(
                 modifier = Modifier
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(colors.ctaBg)
-                    .appleClickable(haptic = true, onClick = onOpenSyncGuest)
-                    .padding(horizontal = 18.dp),
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WifiTethering,
-                    contentDescription = null,
-                    tint = colors.ctaText,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text("Синк рядом", color = colors.ctaText, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Column {
+                    Text(
+                        text = "Доля (${activeMarker?.displayName ?: myDisplayName})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FormattedMoneyText(
+                        minor = activeMarkerTotal,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                Button(
+                    onClick = onOpenSyncGuest,
+                    shape = CircleShape,
+                    modifier = Modifier.height(46.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.WifiTethering,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Синк рядом", style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
     }
@@ -749,8 +745,7 @@ fun ReceiptDetailScreen(
     if (editingItem != null) {
         ModalBottomSheet(
             onDismissRequest = { editWhoItemId = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surface1,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier

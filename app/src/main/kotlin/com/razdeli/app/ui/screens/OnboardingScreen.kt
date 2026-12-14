@@ -91,11 +91,11 @@ fun OnboardingScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Razdeli",
+                    text = "Весёлый перекус",
                     color = colors.text,
-                    fontSize = 34.sp,
+                    fontSize = 32.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-1.1).sp,
+                    letterSpacing = (-0.8).sp,
                 )
                 Text(
                     text = "Общие чеки и очередь оплаты в компании друзей без серверов и регистраций.",

@@ -124,6 +124,18 @@ class RazdeliDatabaseHelper(context: Context) :
         writableDatabase.insertWithOnConflict("groups", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    fun deleteGroup(groupId: String) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("event_log", "group_id = ?", arrayOf(groupId))
+            db.delete("groups", "group_id = ?", arrayOf(groupId))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     @OptIn(ExperimentalSerializationApi::class)
     fun loadEvents(groupId: String): List<GroupEvent> {
         val out = mutableListOf<GroupEvent>()

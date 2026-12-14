@@ -228,10 +228,26 @@ class RazdeliAppViewModel(
         showToast("Чек удалён")
     }
 
-    fun renameActiveGroup(newName: String) {
+    fun renameGroup(groupId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        repository.renameGroup(groupId, clean)
+        showToast("Комната переименована в «$clean»")
+    }
+
+    fun deleteGroup(groupId: String) {
+        val removedReceipts = repository.deleteGroup(groupId)
+        removedReceipts.forEach { photoStore.deletePhoto(it) }
+        if (repository.groups.value.isEmpty()) {
+            navigateTo(AppScreen.Onboarding, back = true)
+        }
+        showToast("Комната удалена")
+    }
+
+    fun updateMember(memberId: String, displayName: String, colorHex: String) {
         val gid = activeGroupState.value?.groupId ?: return
-        repository.renameGroup(gid, newName)
-        showToast("Компания переименована")
+        repository.updateMember(gid, memberId, displayName, colorHex)
+        showToast("Участник обновлён")
     }
 
     fun applySmartHabits(receiptId: String) {
@@ -282,7 +298,7 @@ class RazdeliAppViewModel(
     fun startHostingNearby() {
         val group = activeGroupState.value ?: return
         val me = profile.value ?: return
-        nearby.startHosting(group.groupId, me.displayName, group.name.ifEmpty { "Razdeli" })
+        nearby.startHosting(group.groupId, me.displayName, group.name.ifEmpty { "Весёлый перекус" })
     }
 
     fun startDiscoveringNearby() {

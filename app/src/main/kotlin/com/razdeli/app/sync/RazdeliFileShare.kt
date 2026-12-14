@@ -31,7 +31,7 @@ object RazdeliFileShare {
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "application/octet-stream"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, "Razdeli: $groupName")
+            putExtra(Intent.EXTRA_SUBJECT, "Весёлый перекус: $groupName")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         val chooser = Intent.createChooser(sendIntent, "Поделиться файлом .razdeli")

@@ -13,7 +13,7 @@ object ShareSummaryFormatter {
         summary: BalanceSummary,
         roundTo10Rubles: Boolean = false,
     ): String = buildString {
-        val groupTitle = state.name.ifBlank { "Razdeli" }
+        val groupTitle = state.name.ifBlank { "Весёлый перекус" }
         appendLine("Итоги «$groupTitle»")
         appendLine()
 

@@ -7,10 +7,13 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import com.razdeli.domain.ocr.OcrBox
 import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -25,7 +28,11 @@ sealed interface OcrRunResult {
 /**
  * Офлайн-движок кириллического PaddleOCR (PP-OCRv3 mobile det + PP-OCRv5 eslav mobile rec)
  * поверх ONNX Runtime Mobile.
- * Автоматически распаковывает встроенные модели из assets/ocr_models/ при первом сканировании.
+ *
+ * Умная предобработка для реальных российских термочеков:
+ * 1) Оценка угла наклона чека по линейной регрессии широких строк и физический поворот (deskew) до кропа.
+ * 2) Адаптивная нормализация контраста (percentile stretch) каждого текстового фрагмента.
+ * 3) Умная склейка фрагментов цены без пережатия длинных строк (maxW = 1280).
  */
 class PaddleOcrEngine(context: Context) {
 
@@ -68,31 +75,59 @@ class PaddleOcrEngine(context: Context) {
         }
         return runCatching {
             ensureInitialized()
-            val (boxes, slope) = detectTextBoxes(bitmap)
-            val merged = mergeCloseHorizontalBoxes(boxes, slope)
-            val recognized = merged.mapNotNull { rect ->
-                val crop = cropSafe(bitmap, rect) ?: return@mapNotNull null
-                val (text, conf) = recognizeCrop(crop)
-                if (crop != bitmap) crop.recycle()
-                if (text.isBlank() || conf < 0.45f) null
-                else {
-                    // Компенсируем наклон чека в Y-координатах, чтобы парсер идеально склеивал левый и правый край строки
-                    val xCenter = (rect.xMin + rect.xMax) * 0.5f
-                    val yShift = slope * xCenter
-                    OcrBox(
-                        text = text,
-                        xMin = rect.xMin,
-                        yMin = rect.yMin - yShift,
-                        xMax = rect.xMax,
-                        yMax = rect.yMax - yShift,
-                        confidence = conf,
-                    )
+            var workBitmap = bitmap
+            var rotatedBitmap: Bitmap? = null
+            try {
+                var (boxes, slope) = detectTextBoxes(workBitmap)
+                val angleDeg = Math.toDegrees(atan(slope.toDouble())).toFloat()
+                // Физический поворот применяем только при сильном перекосе (> 3.5°) с билинейной фильтрацией;
+                // при малом наклоне (< 3.5°) используем компенсацию Y без потери резкости 1px-штрихов термочека
+                if (abs(angleDeg) in 3.5f..18f) {
+                    rotatedBitmap = rotateUpright(bitmap, -angleDeg)
+                    workBitmap = rotatedBitmap
+                    val redetect = detectTextBoxes(workBitmap)
+                    boxes = redetect.first
+                    slope = redetect.second
                 }
+
+                val merged = mergeCloseHorizontalBoxes(boxes, slope)
+                val recognized = merged.mapNotNull { rect ->
+                    val crop = cropSafe(workBitmap, rect) ?: return@mapNotNull null
+                    val (text, conf) = recognizeCrop(crop)
+                    if (crop !== workBitmap) crop.recycle()
+                    if (text.isBlank() || conf < 0.32f) null
+                    else {
+                        val xCenter = (rect.xMin + rect.xMax) * 0.5f
+                        val yShift = slope * xCenter
+                        OcrBox(
+                            text = text,
+                            xMin = rect.xMin,
+                            yMin = rect.yMin - yShift,
+                            xMax = rect.xMax,
+                            yMax = rect.yMax - yShift,
+                            confidence = conf,
+                        )
+                    }
+                }
+                OcrRunResult.Success(recognized)
+            } finally {
+                rotatedBitmap?.let { if (it !== bitmap) it.recycle() }
             }
-            OcrRunResult.Success(recognized)
         }.getOrElse { e ->
             OcrRunResult.Error(e.localizedMessage ?: "Ошибка локального OCR")
         }
+    }
+
+    private fun rotateUpright(src: Bitmap, degrees: Float): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.rgb(225, 225, 225))
+        val m = Matrix().apply {
+            postRotate(degrees, src.width / 2f, src.height / 2f)
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        canvas.drawBitmap(src, m, paint)
+        return out
     }
 
     private fun ensureInitialized() {
@@ -127,7 +162,7 @@ class PaddleOcrEngine(context: Context) {
         val resized = Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
         val pixels = IntArray(targetW * targetH)
         resized.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
-        if (resized != bitmap) resized.recycle()
+        if (resized !== bitmap) resized.recycle()
 
         val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
         val std = floatArrayOf(0.229f, 0.224f, 0.225f)
@@ -162,10 +197,11 @@ class PaddleOcrEngine(context: Context) {
         val scaleY = bitmap.height.toFloat() / mapH.coerceAtLeast(1)
 
         val queue = IntArray(mapH * mapW)
+        val detThreshold = 0.27f
         for (y in 0 until mapH) {
             for (x in 0 until mapW) {
                 val idx = y * mapW + x
-                if (visited[idx] || probMap[y][x] < 0.3f) continue
+                if (visited[idx] || probMap[y][x] < detThreshold) continue
                 var head = 0
                 var tail = 0
                 queue[tail++] = idx
@@ -191,7 +227,7 @@ class PaddleOcrEngine(context: Context) {
                         val ny = nb / mapW
                         val nx = nb % mapW
                         if (abs(nx - cx) + abs(ny - cy) != 1) continue
-                        if (probMap[ny][nx] >= 0.3f) {
+                        if (probMap[ny][nx] >= detThreshold) {
                             visited[nb] = true
                             queue[tail++] = nb
                         }
@@ -211,9 +247,9 @@ class PaddleOcrEngine(context: Context) {
                             if (abs(s) < 0.25f) slopes += s
                         }
                     }
-                    // DBNet unclip: щедрый по X (чтобы не резать крайние буквы/цифры), точный по Y
-                    val padX = max(5f, bh * 0.48f)
-                    val padY = max(2.2f, bh * 0.26f)
+                    // Точный unclip по Y (не цепляем соседние плотные строки термочека), щедрый по X
+                    val padX = max(5.5f, bh * 0.50f)
+                    val padY = max(2.1f, bh * 0.24f)
                     boxes += BoxRect(
                         xMin = ((minX - padX) * scaleX).coerceIn(0f, bitmap.width.toFloat()),
                         yMin = ((minY - padY) * scaleY).coerceIn(0f, bitmap.height.toFloat()),
@@ -234,8 +270,8 @@ class PaddleOcrEngine(context: Context) {
     }
 
     /**
-     * Склеивает вплотную стоящие фрагменты одной цены/слова (например "=283" + ".96")
-     * до распознавания, чтобы CRNN читал число целиком без обрыва.
+     * Склеивает вплотную стоящие фрагменты одной цены/слова (например "=283" + ".96"),
+     * ограничивая суммарную ширину, чтобы длинные строки не сжимались при ресайзе.
      */
     private fun mergeCloseHorizontalBoxes(boxes: List<BoxRect>, slope: Float): List<BoxRect> {
         val sorted = boxes.sortedBy { it.xMin }
@@ -257,12 +293,15 @@ class PaddleOcrEngine(context: Context) {
                     val mh = min(h1, h2)
                     if (max(h1, h2) > mh * 1.9f) continue
 
+                    val candidateW = max(cur.xMax, b.xMax) - min(cur.xMin, b.xMin)
+                    if (candidateW > mh * 18f) continue
+
                     val dx = ((b.xMin + b.xMax) - (cur.xMin + cur.xMax)) * 0.5f
                     val bY1Adj = b.yMin - slope * dx
                     val bY2Adj = b.yMax - slope * dx
                     val overlap = min(cur.yMax, bY2Adj) - max(cur.yMin, bY1Adj)
                     val gap = max(b.xMin - cur.xMax, cur.xMin - b.xMax)
-                    if (overlap >= mh * 0.6f && gap <= mh * 0.35f) {
+                    if (overlap >= mh * 0.6f && gap <= mh * 0.36f) {
                         cur = BoxRect(
                             xMin = min(cur.xMin, b.xMin),
                             yMin = min(cur.yMin, b.yMin),
@@ -279,38 +318,100 @@ class PaddleOcrEngine(context: Context) {
         return merged
     }
 
+    /**
+     * Растягивает локальный контраст кропа (4-й перцентиль чернил -> 12, 86-й перцентиль бумаги -> 246),
+     * превращая блёклый серый термочек в чёткий чёрный текст на чистом светлом фоне.
+     */
+    private fun stretchContrastPixels(pixels: IntArray) {
+        val hist = IntArray(256)
+        for (p in pixels) {
+            val r = (p ushr 16) and 0xFF
+            val g = (p ushr 8) and 0xFF
+            val b = p and 0xFF
+            val lum = (77 * r + 150 * g + 29 * b) ushr 8
+            hist[lum]++
+        }
+        val total = pixels.size
+        val loTarget = (total * 0.04f).toInt()
+        val hiTarget = (total * 0.86f).toInt()
+        var acc = 0
+        var lo = 0
+        var hi = 255
+        for (i in 0..255) {
+            acc += hist[i]
+            if (acc >= loTarget) {
+                lo = i
+                break
+            }
+        }
+        acc = 0
+        for (i in 0..255) {
+            acc += hist[i]
+            if (acc >= hiTarget) {
+                hi = i
+                break
+            }
+        }
+        val span = (hi - lo).coerceAtLeast(1)
+        if (span < 14) return
+
+        val scale = 234f / span
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val or = (p ushr 16) and 0xFF
+            val og = (p ushr 8) and 0xFF
+            val ob = p and 0xFF
+            val sr = ((or - lo) * scale + 12f).coerceIn(0f, 255f)
+            val sg = ((og - lo) * scale + 12f).coerceIn(0f, 255f)
+            val sb = ((ob - lo) * scale + 12f).coerceIn(0f, 255f)
+            // Мягкое смешивание 65% контраста + 35% оригинала бережёт тонкие 1px штрихи цифр (3/8/6)
+            val nr = (sr * 0.65f + or * 0.35f).toInt().coerceIn(0, 255)
+            val ng = (sg * 0.65f + og * 0.35f).toInt().coerceIn(0, 255)
+            val nb = (sb * 0.65f + ob * 0.35f).toInt().coerceIn(0, 255)
+            pixels[i] = (0xFF shl 24) or (nr shl 16) or (ng shl 8) or nb
+        }
+    }
+
     private fun recognizeCrop(crop: Bitmap): Pair<String, Float> {
         val ortEnv = requireNotNull(env)
         val session = requireNotNull(recSession)
 
         val targetH = 48
         val ratio = crop.width.toFloat() / crop.height.coerceAtLeast(1).toFloat()
-        val innerW = (targetH * ratio).roundToInt().coerceIn(32, 640)
-        val pad = 4
+        val innerW = (targetH * ratio).roundToInt().coerceIn(32, 1280)
+        val pad = 6
         val targetW = innerW + pad * 2
 
         val resized = Bitmap.createScaledBitmap(crop, innerW, targetH, true)
-        val padded = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-        Canvas(padded).apply {
-            drawColor(Color.rgb(245, 245, 245))
-            drawBitmap(resized, pad.toFloat(), 0f, null)
-        }
-        if (resized != crop) resized.recycle()
+        val innerPixels = IntArray(innerW * targetH)
+        resized.getPixels(innerPixels, 0, innerW, 0, 0, innerW, targetH)
+        if (resized !== crop) resized.recycle()
 
-        val pixels = IntArray(targetW * targetH)
-        padded.getPixels(pixels, 0, targetW, 0, 0, targetW, targetH)
-        padded.recycle()
+        // Локальная нормализация контраста до падинга — убирает серую ступеньку на краю кропа!
+        stretchContrastPixels(innerPixels)
 
         val hw = targetW * targetH
         val input = FloatArray(3 * hw)
-        for (i in 0 until hw) {
-            val p = pixels[i]
-            val r = (((p ushr 16) and 0xFF) / 255f - 0.5f) / 0.5f
-            val g = (((p ushr 8) and 0xFF) / 255f - 0.5f) / 0.5f
-            val b = ((p and 0xFF) / 255f - 0.5f) / 0.5f
-            input[i] = b
-            input[hw + i] = g
-            input[2 * hw + i] = r
+        val bgNorm = (246f / 255f - 0.5f) / 0.5f
+        for (y in 0 until targetH) {
+            val rowOut = y * targetW
+            val rowIn = y * innerW
+            for (x in 0 until targetW) {
+                val outIdx = rowOut + x
+                if (x < pad || x >= pad + innerW) {
+                    input[outIdx] = bgNorm
+                    input[hw + outIdx] = bgNorm
+                    input[2 * hw + outIdx] = bgNorm
+                } else {
+                    val p = innerPixels[rowIn + (x - pad)]
+                    val r = (((p ushr 16) and 0xFF) / 255f - 0.5f) / 0.5f
+                    val g = (((p ushr 8) and 0xFF) / 255f - 0.5f) / 0.5f
+                    val b = ((p and 0xFF) / 255f - 0.5f) / 0.5f
+                    input[outIdx] = b
+                    input[hw + outIdx] = g
+                    input[2 * hw + outIdx] = r
+                }
+            }
         }
 
         val inputName = session.inputNames.first()
@@ -336,7 +437,7 @@ class PaddleOcrEngine(context: Context) {
                     bestIdx = c
                 }
             }
-            if (bestIdx != 0 && bestIdx != lastIdx && bestVal >= 0.45f && bestIdx < dictionary.size) {
+            if (bestIdx != 0 && bestIdx != lastIdx && bestVal >= 0.25f && bestIdx < dictionary.size) {
                 sb.append(dictionary[bestIdx])
                 confSum += bestVal.coerceIn(0f, 1f)
                 charCount++

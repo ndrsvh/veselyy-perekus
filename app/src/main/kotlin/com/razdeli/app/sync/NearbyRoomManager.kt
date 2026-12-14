@@ -185,7 +185,7 @@ class NearbyRoomManager(
         override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
             val parts = info.endpointName.split("|", limit = 2)
             val hostName = parts.getOrNull(0).orEmpty().ifEmpty { "Хост" }
-            val groupName = parts.getOrNull(1).orEmpty().ifEmpty { "Группа Razdeli" }
+            val groupName = parts.getOrNull(1).orEmpty().ifEmpty { "Весёлый перекус" }
             val room = DiscoveredRoom(endpointId, hostName, groupName)
             val updated = _state.value.discoveredRooms.filterNot { it.endpointId == endpointId } + room
             _state.value = _state.value.copy(discoveredRooms = updated)

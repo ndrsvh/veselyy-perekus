@@ -34,6 +34,8 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
@@ -43,6 +45,7 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -123,6 +126,8 @@ fun HomeScreen(
     onTogglePresence: (String) -> Unit,
     onSelectGroup: (String) -> Unit,
     onCreateGroup: (String) -> Unit,
+    onRenameGroup: (groupId: String, newName: String) -> Unit = { _, _ -> },
+    onDeleteGroup: (groupId: String) -> Unit = {},
     onJoinFriendRoom: () -> Unit,
     onOpenReceipt: (String) -> Unit,
     onQuickScanCamera: () -> Unit,
@@ -131,12 +136,17 @@ fun HomeScreen(
     onOpenSettle: () -> Unit,
     onOpenSync: () -> Unit,
     onAddMember: (name: String, colorHex: String) -> Unit,
+    onUpdateMember: (memberId: String, name: String, colorHex: String) -> Unit = { _, _, _ -> },
 ) {
     val colors = LocalRazdeliColors.current
+    val scheme = MaterialTheme.colorScheme
     val listState = rememberLazyListState()
     var showAddMemberDialog by remember { mutableStateOf(false) }
+    var editingMember by remember { mutableStateOf<MemberState?>(null) }
     var showGroupsSheet by remember { mutableStateOf(false) }
     var showCreateGroupDialog by remember { mutableStateOf(false) }
+    var renamingGroup by remember { mutableStateOf<GroupListItem?>(null) }
+    var deletingGroup by remember { mutableStateOf<GroupListItem?>(null) }
 
     val state = groupState ?: return
     val summary = balanceSummary ?: return
@@ -181,32 +191,35 @@ fun HomeScreen(
                         .padding(horizontal = 2.dp)
                         .appleClickable(pressedScale = 0.985f, haptic = true) { showGroupsSheet = true },
                 ) {
+                    Text(
+                        text = "Весёлый перекус",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.primary,
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = state.name.ifEmpty { "Группа" },
-                            color = colors.text,
-                            fontSize = 31.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-1.0).sp,
+                            text = state.name.ifEmpty { "Комната" },
+                            style = MaterialTheme.typography.displaySmall,
+                            color = scheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
                         Icon(
                             imageVector = Icons.Rounded.ExpandMore,
-                            contentDescription = "Выбрать компанию",
-                            tint = colors.text2,
+                            contentDescription = "Управление комнатами",
+                            tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(26.dp),
                         )
                     }
                     Text(
-                        text = "${state.members.size} уч., всего компаний: ${groups.size}",
-                        color = colors.text2,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(top = 3.dp),
+                        text = "Участников: ${state.members.size}, комнат: ${groups.size}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
             }
@@ -230,6 +243,7 @@ fun HomeScreen(
                     maxAbsBalance = maxAbsBalance,
                     myMemberId = profile?.memberId,
                     onAddMemberClick = { showAddMemberDialog = true },
+                    onEditMemberClick = { editingMember = it },
                     onOpenSettle = onOpenSettle,
                 )
             }
@@ -248,7 +262,7 @@ fun HomeScreen(
         // Изолированная верхняя шапка: скролл рекомпозирует ТОЛЬКО её, а не весь LazyColumn!
         HomeTopBar(
             listState = listState,
-            groupName = state.name.ifEmpty { "Razdeli" },
+            groupName = state.name.ifEmpty { "Весёлый перекус" },
             isDarkTheme = isDarkTheme,
             nearbyPeersCount = nearbyPeersCount,
             localAiReady = localAiReady,
@@ -328,14 +342,13 @@ fun HomeScreen(
     if (showGroupsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showGroupsSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = colors.surface1,
+            containerColor = scheme.surfaceContainerLow,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Row(
@@ -343,89 +356,98 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Мои компании",
-                        color = colors.text,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-0.5).sp,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(colors.surface2)
-                            .appleClickable { showGroupsSheet = false },
-                        contentAlignment = Alignment.Center,
+                    Column {
+                        Text(
+                            text = "Мои комнаты",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = "Переключайте, переименовывайте или создавайте новые",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    FilledTonalIconButton(
+                        onClick = { showGroupsSheet = false },
+                        modifier = Modifier.size(36.dp),
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = colors.text, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть", modifier = Modifier.size(18.dp))
                     }
                 }
 
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.surface2)
-                        .glassBorder(RoundedCornerShape(20.dp)),
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     groups.forEachIndexed { idx, item ->
                         val active = item.groupId == state.groupId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .appleClickable(pressedScale = 0.985f, haptic = true) {
-                                    onSelectGroup(item.groupId)
-                                    showGroupsSheet = false
-                                }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = expressiveListItemShape(idx, groups.size),
+                            color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                            onClick = {
+                                onSelectGroup(item.groupId)
+                                showGroupsSheet = false
+                            },
                         ) {
                             Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f),
                             ) {
-                                MemberAvatar(
-                                    name = item.name,
-                                    colorHex = AvatarPaletteHex[idx % AvatarPaletteHex.size],
-                                    size = 36.dp,
-                                )
-                                Column {
-                                    Text(
-                                        text = item.name,
-                                        color = colors.text,
-                                        fontSize = 15.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "Участников: ${item.memberCount}, чеков: ${item.receiptCount}",
-                                        color = colors.text2,
-                                        fontSize = 12.5.sp,
-                                    )
-                                }
-                            }
-                            if (active) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accentSoft),
-                                    contentAlignment = Alignment.Center,
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f),
                                 ) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.accent, modifier = Modifier.size(15.dp))
+                                    MemberAvatar(
+                                        name = item.name,
+                                        colorHex = AvatarPaletteHex[idx % AvatarPaletteHex.size],
+                                        size = 40.dp,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = item.name,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = "Участников: ${item.memberCount}, чеков: ${item.receiptCount}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = if (active) scheme.onPrimaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { renamingGroup = item },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Переименовать",
+                                            tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { deletingGroup = item },
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Удалить",
+                                            tint = if (active) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.error,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        if (idx < groups.lastIndex) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 62.dp),
-                                thickness = 0.5.dp,
-                                color = colors.hairline,
-                            )
                         }
                     }
                 }
@@ -434,46 +456,137 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
+                    Button(
+                        onClick = {
+                            showGroupsSheet = false
+                            showCreateGroupDialog = true
+                        },
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colors.ctaBg)
-                            .appleClickable(haptic = true) {
-                                showGroupsSheet = false
-                                showCreateGroupDialog = true
-                            },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .height(50.dp),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.ctaText, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(19.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Новая", color = colors.ctaText, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Новая", style = MaterialTheme.typography.labelLarge)
                     }
 
-                    Row(
+                    FilledTonalButton(
+                        onClick = {
+                            showGroupsSheet = false
+                            onJoinFriendRoom()
+                        },
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colors.accentSoft)
-                            .border(0.7.dp, colors.accentRing, RoundedCornerShape(16.dp))
-                            .appleClickable(haptic = true) {
-                                showGroupsSheet = false
-                                onJoinFriendRoom()
-                            },
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
+                            .height(50.dp),
                     ) {
-                        Icon(Icons.Rounded.WifiTethering, contentDescription = null, tint = colors.accent, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Войти рядом", color = colors.accent, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Войти рядом", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
+    }
+
+    val groupToRename = renamingGroup
+    if (groupToRename != null) {
+        var editedName by remember(groupToRename.groupId) { mutableStateOf(groupToRename.name) }
+        AlertDialog(
+            onDismissRequest = { renamingGroup = null },
+            title = { Text("Переименовать комнату") },
+            text = {
+                OutlinedTextField(
+                    value = editedName,
+                    onValueChange = { editedName = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (editedName.isNotBlank()) {
+                            onRenameGroup(groupToRename.groupId, editedName)
+                            renamingGroup = null
+                        }
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { renamingGroup = null }) { Text("Отмена") }
+            },
+        )
+    }
+
+    val groupToDelete = deletingGroup
+    if (groupToDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deletingGroup = null },
+            title = { Text("Удалить комнату?") },
+            text = {
+                Text("Комната «${groupToDelete.name}» и все её чеки (${groupToDelete.receiptCount}) будут удалены с этого устройства.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteGroup(groupToDelete.groupId)
+                        deletingGroup = null
+                        showGroupsSheet = false
+                    }
+                ) { Text("Удалить", color = scheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingGroup = null }) { Text("Отмена") }
+            },
+        )
+    }
+
+    val memberToEdit = editingMember
+    if (memberToEdit != null) {
+        var editedName by remember(memberToEdit.memberId) { mutableStateOf(memberToEdit.displayName) }
+        var pickedHex by remember(memberToEdit.memberId) { mutableStateOf(memberToEdit.avatarColorHex) }
+        AlertDialog(
+            onDismissRequest = { editingMember = null },
+            title = { Text("Участник") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AvatarPaletteHex.forEach { hex ->
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(hex))
+                                    .then(if (hex == pickedHex) Modifier.border(2.5.dp, scheme.onSurface, CircleShape) else Modifier)
+                                    .clickable { pickedHex = hex }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (editedName.isNotBlank()) {
+                            onUpdateMember(memberToEdit.memberId, editedName, pickedHex)
+                            editingMember = null
+                        }
+                    }
+                ) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMember = null }) { Text("Отмена") }
+            },
+        )
     }
 
     if (showCreateGroupDialog) {
@@ -831,6 +944,7 @@ private fun BalancesCardSection(
     maxAbsBalance: Long,
     myMemberId: String?,
     onAddMemberClick: () -> Unit,
+    onEditMemberClick: (MemberState) -> Unit,
     onOpenSettle: () -> Unit,
 ) {
     val colors = LocalRazdeliColors.current
@@ -899,6 +1013,7 @@ private fun BalancesCardSection(
                         .fillMaxWidth()
                         .clip(rowShape)
                         .background(colors.surface1)
+                        .appleClickable(pressedScale = 0.99f, haptic = true) { onEditMemberClick(member) }
                         .padding(horizontal = 16.dp, vertical = 13.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,

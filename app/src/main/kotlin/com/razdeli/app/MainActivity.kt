@@ -234,6 +234,8 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onTogglePresence = viewModel::togglePresence,
                     onSelectGroup = viewModel::selectGroup,
                     onCreateGroup = viewModel::createNewGroup,
+                    onRenameGroup = viewModel::renameGroup,
+                    onDeleteGroup = viewModel::deleteGroup,
                     onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
                     onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
                     onQuickScanCamera = {
@@ -255,6 +257,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
                     onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
                     onAddMember = viewModel::addManualMember,
+                    onUpdateMember = viewModel::updateMember,
                 )
 
                 is AppScreen.ReceiptDetail -> ReceiptDetailScreen(
