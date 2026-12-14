@@ -3,4 +3,5 @@
     <cache-path name="razdeli_exports" path="exports/" />
     <cache-path name="razdeli_captures" path="captures/" />
     <cache-path name="razdeli_qr_scans" path="qr_scans/" />
+    <cache-path name="razdeli_updates" path="updates/" />
 </paths>

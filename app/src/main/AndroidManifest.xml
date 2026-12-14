@@ -3,8 +3,10 @@
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
-    <!-- Однократная загрузка открытой локальной модели Gemma 4 E2B с Hugging Face -->
+    <!-- Однократная загрузка открытой локальной модели Gemma 4 E2B и E2EE-синк через Nostr -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Установка проверенных по подписи и SHA-256 обновлений APK через Nostr-релей -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Nearby Connections (BLE + Wi-Fi Direct, без интернета) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

@@ -61,6 +61,7 @@ import com.razdeli.app.sync.LanMdnsSyncManager
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.NostrRelaySyncManager
 import com.razdeli.app.sync.RazdeliFileShare
+import com.razdeli.app.sync.RelayAppUpdater
 import com.razdeli.app.ui.AppScreen
 import com.razdeli.app.ui.RazdeliAppViewModel
 import com.razdeli.app.ui.SyncSheetRole
@@ -84,6 +85,7 @@ class MainActivity : ComponentActivity() {
     private val nearbyManager by lazy { NearbyRoomManager(applicationContext, repository) }
     private val relaySyncManager by lazy { NostrRelaySyncManager(repository, preferences) }
     private val lanSyncManager by lazy { LanMdnsSyncManager(applicationContext, repository, preferences) }
+    private val appUpdater by lazy { RelayAppUpdater(applicationContext, preferences) }
     private val modelManager by lazy { LocalModelManager(applicationContext) }
     private val vlmEngine by lazy { LocalVlmReceiptEngine(applicationContext) }
     private val photoStore by lazy { ReceiptPhotoStore(applicationContext) }
@@ -94,6 +96,7 @@ class MainActivity : ComponentActivity() {
             nearbyManager,
             relaySyncManager,
             lanSyncManager,
+            appUpdater,
             modelManager,
             vlmEngine,
             photoStore,
@@ -130,7 +133,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             CompositionLocalProvider(LocalAvatarPhotoStore provides avatarStore) {
-                RazdeliTheme(darkTheme = isDark, dynamicColor = settings.dynamicColor) {
+                RazdeliTheme(darkTheme = isDark, accentPreset = settings.heroAccent) {
                     val surfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
                     LaunchedEffect(surfaceArgb) {
                         window.setBackgroundDrawable(ColorDrawable(surfaceArgb))
@@ -201,6 +204,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val nearbyState by viewModel.nearbyState.collectAsState()
     val relaySyncState by viewModel.relaySyncState.collectAsState()
     val lanSyncState by viewModel.lanSyncState.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
     val localModelState by viewModel.localModelState.collectAsState()
     val showAiSheet by viewModel.showAiSheet.collectAsState()
     val syncSheet by viewModel.syncSheet.collectAsState()
@@ -301,6 +305,8 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     nearbyPeersCount = nearbyState.connectedPeers.size,
                     relaySyncState = relaySyncState,
                     lanPeersCount = lanSyncState.peers.size,
+                    appUpdateState = appUpdateState,
+                    onInstallUpdate = viewModel::installAppUpdate,
                     localAiReady = localModelState.isReadyAndEnabled,
                     onOpenSettings = { viewModel.navigateTo(AppScreen.Settings, back = false) },
                     onOpenAiSheet = viewModel::openAiSheet,
@@ -406,6 +412,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     localModelState = localModelState,
                     relaySyncState = relaySyncState,
                     lanSyncState = lanSyncState,
+                    appUpdateState = appUpdateState,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
                     onUpdateProfile = viewModel::updateMyProfile,
                     onPickProfilePhoto = { uri ->
@@ -415,7 +422,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                         profile?.memberId?.let { id -> viewModel.deleteMemberAvatarPhoto(id) }
                     },
                     onSetThemeMode = viewModel::setThemeMode,
-                    onSetDynamicColor = viewModel::setDynamicColor,
+                    onSetHeroAccent = viewModel::setHeroAccent,
                     onSetRoundTo10 = viewModel::setRoundTransfersTo10,
                     onSetSmartHabits = viewModel::setSmartHabitsEnabled,
                     onSetRelaySyncEnabled = { enabled -> viewModel.setRelaySyncEnabled(context, enabled) },
@@ -423,6 +430,8 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onUpdateRelayUrls = viewModel::updateRelayUrls,
                     onResetRelayUrls = viewModel::resetRelayUrls,
                     onSyncNow = { viewModel.syncNow(forceFullPull = true) },
+                    onCheckForUpdates = viewModel::checkForAppUpdates,
+                    onInstallUpdate = viewModel::installAppUpdate,
                     onOpenAiSheet = viewModel::openAiSheet,
                     onExportFile = {
                         viewModel.exportActiveGroupBytes()?.let { (name, bytes) ->

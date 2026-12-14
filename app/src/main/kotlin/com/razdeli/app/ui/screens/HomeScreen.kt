@@ -24,8 +24,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,7 +35,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,36 +61,24 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,6 +87,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -115,14 +102,23 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
+import com.razdeli.app.sync.AppUpdateState
 import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.StatusRingIcon
-import com.razdeli.app.ui.components.expressiveListItemShape
 import com.razdeli.app.ui.components.parseHexColor
+import com.razdeli.app.ui.heroui.HeroButton
+import com.razdeli.app.ui.heroui.HeroButtonVariant
+import com.razdeli.app.ui.heroui.HeroCard
+import com.razdeli.app.ui.heroui.HeroChip
+import com.razdeli.app.ui.heroui.HeroChipVariant
+import com.razdeli.app.ui.heroui.HeroColor
+import com.razdeli.app.ui.heroui.HeroIconButton
+import com.razdeli.app.ui.heroui.HeroInput
+import com.razdeli.app.ui.heroui.HeroRadius
+import com.razdeli.app.ui.heroui.HeroTheme
 import com.razdeli.app.ui.theme.AvatarPaletteHex
-import com.razdeli.app.ui.theme.LocalRazdeliColors
 import com.razdeli.domain.balance.BalanceSummary
 import com.razdeli.domain.balance.OptimalSettlementSolver
 import com.razdeli.domain.crdt.GroupState
@@ -141,7 +137,7 @@ private val DAY_FMT = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue() = SimpleDateFormat("d MMM", Locale.forLanguageTag("ru"))
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     profile: LocalProfile?,
@@ -152,6 +148,8 @@ fun HomeScreen(
     nearbyPeersCount: Int,
     relaySyncState: RelaySyncState = RelaySyncState(),
     lanPeersCount: Int = 0,
+    appUpdateState: AppUpdateState = AppUpdateState(1, "1.0"),
+    onInstallUpdate: () -> Unit = {},
     localAiReady: Boolean,
     onOpenSettings: () -> Unit,
     onOpenAiSheet: () -> Unit,
@@ -172,7 +170,7 @@ fun HomeScreen(
     onPickMemberPhoto: (memberId: String, uri: Uri) -> Unit = { _, _ -> },
     onDeleteMemberPhoto: (memberId: String) -> Unit = {},
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val hero = HeroTheme.colors
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     var showAddMemberDialog by remember { mutableStateOf(false) }
@@ -211,46 +209,45 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = scheme.surface,
+        containerColor = hero.background,
         topBar = {
-            // Аутентичный Google TopAppBar (как в Google Home / Gmail / Wallet):
-            // слева переключатель комнат, справа «Рядом» и аватарка профиля (= Настройки)
             TopAppBar(
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = scheme.surface,
-                    scrolledContainerColor = scheme.surfaceContainer,
+                    containerColor = hero.background,
+                    scrolledContainerColor = hero.content1,
                 ),
                 title = {
                     Surface(
-                        shape = CircleShape,
-                        color = scheme.surfaceContainerLowest,
+                        shape = RoundedCornerShape(HeroRadius.Medium),
+                        color = hero.content1,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
                         onClick = { showGroupsSheet = true },
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+                            modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(9.dp)
+                                    .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(scheme.primary)
+                                    .background(hero.primary)
                             )
                             Text(
                                 text = state.name.ifEmpty { "Весёлый перекус" },
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = scheme.onSurface,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foreground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Icon(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = "Мои комнаты",
-                                tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(19.dp),
+                                tint = hero.foregroundMuted,
+                                modifier = Modifier.size(18.dp),
                             )
                         }
                     }
@@ -258,7 +255,7 @@ fun HomeScreen(
                 actions = {
                     val syncOnline = nearbyPeersCount > 0 || lanPeersCount > 0 ||
                         (relaySyncState.enabled && relaySyncState.reachableRelays > 0)
-                    val syncPulseTransition = rememberInfiniteTransition(label = "syncPulse")
+                    val syncPulseTransition = rememberInfiniteTransition(label = "heroSyncPulse")
                     val syncPulseAlpha by syncPulseTransition.animateFloat(
                         initialValue = 0.45f,
                         targetValue = 1.0f,
@@ -268,23 +265,25 @@ fun HomeScreen(
                         ),
                         label = "syncDotAlpha",
                     )
+
                     Surface(
-                        shape = CircleShape,
-                        color = if (syncOnline) scheme.primaryContainer else scheme.surfaceContainerLowest,
+                        shape = RoundedCornerShape(HeroRadius.Medium),
+                        color = if (syncOnline) hero.content1 else hero.content2,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
                         onClick = onOpenSync,
                         modifier = Modifier
-                            .height(38.dp)
+                            .height(36.dp)
                             .animateContentSize(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             if (relaySyncState.syncing) {
                                 CircularProgressIndicator(
                                     strokeWidth = 2.dp,
-                                    color = scheme.primary,
+                                    color = hero.primary,
                                     modifier = Modifier.size(14.dp),
                                 )
                             } else {
@@ -294,7 +293,7 @@ fun HomeScreen(
                                             .size(7.dp)
                                             .graphicsLayer { alpha = syncPulseAlpha }
                                             .clip(CircleShape)
-                                            .background(LocalRazdeliColors.current.pos)
+                                            .background(hero.success)
                                     )
                                 }
                                 val syncIcon = when {
@@ -306,8 +305,8 @@ fun HomeScreen(
                                 Icon(
                                     imageVector = syncIcon,
                                     contentDescription = null,
-                                    tint = if (syncOnline) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(17.dp),
+                                    tint = if (syncOnline) hero.foreground else hero.foregroundMuted,
+                                    modifier = Modifier.size(16.dp),
                                 )
                             }
                             val syncLabel = when {
@@ -319,7 +318,7 @@ fun HomeScreen(
                             Text(
                                 text = syncLabel,
                                 style = MaterialTheme.typography.labelLarge,
-                                color = if (syncOnline) scheme.onPrimaryContainer else scheme.onSurface,
+                                color = hero.foreground,
                             )
                         }
                     }
@@ -328,9 +327,9 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .padding(end = 12.dp)
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
-                                .border(2.dp, scheme.primary.copy(alpha = 0.55f), CircleShape)
+                                .border(1.5.dp, hero.dividerStrong, CircleShape)
                                 .padding(2.dp)
                                 .clickable(onClick = onOpenSettings),
                             contentAlignment = Alignment.Center,
@@ -338,14 +337,18 @@ fun HomeScreen(
                             MemberAvatar(
                                 name = profile.displayName,
                                 colorHex = profile.avatarColorHex,
-                                size = 34.dp,
+                                size = 32.dp,
                                 memberId = profile.memberId,
                             )
                         }
                     } else {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Rounded.Settings, contentDescription = "Настройки")
-                        }
+                        HeroIconButton(
+                            icon = Icons.Rounded.Settings,
+                            contentDescription = "Настройки",
+                            onClick = onOpenSettings,
+                            size = 36.dp,
+                            modifier = Modifier.padding(end = 12.dp),
+                        )
                     }
                 },
             )
@@ -359,16 +362,78 @@ fun HomeScreen(
             LazyColumn(
                 contentPadding = PaddingValues(
                     top = 8.dp,
-                    bottom = 120.dp,
+                    bottom = 118.dp,
                     start = 16.dp,
                     end = 16.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                if (appUpdateState.hasUpdate && appUpdateState.availableRelease != null) {
+                    item(key = "ota_update_banner") {
+                        val rel = appUpdateState.availableRelease
+                        HeroCard(
+                            borderColor = hero.primary.copy(alpha = 0.5f),
+                            contentPadding = PaddingValues(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(hero.primaryFlat),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SystemUpdate,
+                                            contentDescription = null,
+                                            tint = hero.primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = "Доступна версия ${rel.versionName}",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = hero.foreground,
+                                        )
+                                        Text(
+                                            text = rel.changelog.ifBlank { "Проверено подписью BIP-340 и SHA-256" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = hero.foregroundMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                HeroButton(
+                                    onClick = onInstallUpdate,
+                                    color = HeroColor.PRIMARY,
+                                    variant = HeroButtonVariant.FLAT,
+                                    height = 36.dp,
+                                    loading = appUpdateState.downloading,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) {
+                                    Text("Обновить", style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (suggestedMember != null) {
                     item(key = "turn_card") {
-                        TurnHeroCard(
+                        HeroTurnCard(
                             suggestedMember = suggestedMember,
                             suggestedBalance = suggestedBalance,
                             members = state.members.values.toList(),
@@ -379,9 +444,8 @@ fun HomeScreen(
                     }
                 }
 
-                // Expressive Bento-полоска ключевых цифр комнаты
                 item(key = "bento_stats") {
-                    BentoQuickStatsRow(
+                    HeroBentoStatsRow(
                         receiptCount = sortedReceipts.size,
                         totalSpentMinor = totalSpentMinor,
                         transferCount = optimalTransferCount,
@@ -390,7 +454,7 @@ fun HomeScreen(
                 }
 
                 item(key = "balances") {
-                    BalancesCardSection(
+                    HeroBalancesSection(
                         members = sortedMembers,
                         balances = summary.memberBalancesMinor,
                         maxAbsBalance = maxAbsBalance,
@@ -402,7 +466,7 @@ fun HomeScreen(
                 }
 
                 item(key = "receipts") {
-                    ReceiptsCardSection(
+                    HeroReceiptsSection(
                         receipts = sortedReceipts,
                         members = state.members,
                         summary = summary,
@@ -413,143 +477,128 @@ fun HomeScreen(
 
                 if (!localAiReady) {
                     item(key = "ai_banner") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(24.dp),
-                            color = scheme.tertiaryContainer,
-                            contentColor = scheme.onTertiaryContainer,
+                        HeroCard(
                             onClick = onOpenAiSheet,
+                            contentPadding = PaddingValues(14.dp),
                         ) {
                             Row(
-                                modifier = Modifier.padding(16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp),
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(hero.secondaryFlat),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = hero.secondary,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "Локальный ИИ Gemma 4",
                                         style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = hero.foreground,
                                     )
                                     Text(
-                                        text = "Загрузите офлайн-модель для идеального чтения сложных чеков",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onTertiaryContainer.copy(alpha = 0.82f),
+                                        text = "Офлайн-модель для сложных и помятых чеков",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = hero.foregroundMuted,
                                     )
                                 }
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = hero.foregroundMuted,
+                                )
                             }
                         }
                     }
                 }
             }
 
-            // Мягкий градиент снизу под плавающим тулбаром
+            // Мягкая подложка снизу под HeroUI доком
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .height(104.dp)
+                    .height(98.dp)
                     .background(
                         Brush.verticalGradient(
-                            listOf(Color.Transparent, scheme.surface.copy(alpha = 0.90f), scheme.surface)
+                            listOf(Color.Transparent, hero.background.copy(alpha = 0.92f), hero.background)
                         )
                     )
             )
 
-            // Выразительный контрастный плавающий док Android 16 (тёмный обсидиан на светлой теме,
-            // объёмный графитовый с тонким контуром на тёмной)
-            val isDark = LocalRazdeliColors.current.isDark
-            val dockContainer = if (isDark) scheme.surfaceContainerHigh else scheme.inverseSurface
-            val dockIconTint = if (isDark) scheme.onSurface else scheme.inverseOnSurface
+            // Фирменный плавающий док HeroUI (content1 + 1dp Zinc border + Primary Shadow CTA)
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .then(
-                        if (isDark) Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), CircleShape)
-                        else Modifier
+                    .shadow(
+                        elevation = if (hero.isDark) 18.dp else 14.dp,
+                        shape = RoundedCornerShape(18.dp),
+                        ambientColor = Color.Black.copy(alpha = if (hero.isDark) 0.55f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (hero.isDark) 0.65f else 0.16f),
                     ),
-                shape = CircleShape,
-                color = dockContainer,
-                shadowElevation = 14.dp,
+                shape = RoundedCornerShape(18.dp),
+                color = hero.content1,
+                border = androidx.compose.foundation.BorderStroke(1.dp, hero.dividerStrong),
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
+                    HeroIconButton(
+                        icon = Icons.Rounded.PhotoLibrary,
+                        contentDescription = "Скриншот из галереи",
                         onClick = onQuickPickGallery,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
-                            contentDescription = "Скриншот из галереи",
-                            tint = dockIconTint.copy(alpha = 0.86f),
-                        )
-                    }
-                    IconButton(
+                        variant = HeroButtonVariant.LIGHT,
+                        size = 44.dp,
+                    )
+                    HeroIconButton(
+                        icon = Icons.Rounded.EditNote,
+                        contentDescription = "Ввести вручную",
                         onClick = onOpenManualReceipt,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.EditNote,
-                            contentDescription = "Ввести вручную",
-                            tint = dockIconTint.copy(alpha = 0.86f),
-                        )
-                    }
-                    IconButton(
+                        variant = HeroButtonVariant.LIGHT,
+                        size = 44.dp,
+                    )
+                    HeroIconButton(
+                        icon = Icons.Rounded.Settings,
+                        contentDescription = "Настройки",
                         onClick = onOpenSettings,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Настройки",
-                            tint = dockIconTint.copy(alpha = 0.86f),
-                        )
-                    }
+                        variant = HeroButtonVariant.LIGHT,
+                        size = 44.dp,
+                    )
 
                     Spacer(modifier = Modifier.width(4.dp))
 
-                    val scanInteraction = remember { MutableInteractionSource() }
-                    val scanPressed by scanInteraction.collectIsPressedAsState()
-                    val scanScale by animateFloatAsState(
-                        targetValue = if (scanPressed) 0.94f else 1f,
-                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
-                        label = "scanBtnScale",
-                    )
-                    Button(
+                    HeroButton(
                         onClick = onQuickScanCamera,
-                        interactionSource = scanInteraction,
-                        shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = scheme.primary,
-                            contentColor = scheme.onPrimary,
-                        ),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .graphicsLayer {
-                                scaleX = scanScale
-                                scaleY = scanScale
-                            },
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.SHADOW,
+                        shape = RoundedCornerShape(HeroRadius.Medium),
+                        height = 44.dp,
+                        contentPadding = PaddingValues(horizontal = 18.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhotoCamera,
                             contentDescription = null,
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Снять чек",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                 }
@@ -557,11 +606,11 @@ fun HomeScreen(
         }
     }
 
-    // Шторка управления комнатами
+    // Шторка управления комнатами в стиле HeroUI
     if (showGroupsSheet) {
         ModalBottomSheet(
             onDismissRequest = { showGroupsSheet = false },
-            containerColor = scheme.surfaceContainerLow,
+            containerColor = hero.content1,
         ) {
             Column(
                 modifier = Modifier
@@ -576,93 +625,98 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        Text("Мои комнаты", style = MaterialTheme.typography.titleLarge, color = scheme.onSurface)
                         Text(
-                            "Переключайте, переименовывайте или создавайте новые",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
+                            text = "Мои комнаты",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = hero.foreground,
+                        )
+                        Text(
+                            text = "Переключайте, переименовывайте или создавайте новые",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.foregroundMuted,
                         )
                     }
-                    FilledTonalIconButton(
+                    HeroIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "Закрыть",
                         onClick = { showGroupsSheet = false },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Закрыть", modifier = Modifier.size(18.dp))
-                    }
+                        size = 36.dp,
+                        iconSize = 18.dp,
+                    )
                 }
 
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                HeroCard(
+                    backgroundColor = hero.content2,
+                    contentPadding = PaddingValues(0.dp),
                 ) {
                     groups.forEachIndexed { idx, item ->
                         val active = item.groupId == state.groupId
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = expressiveListItemShape(idx, groups.size),
-                            color = if (active) scheme.primaryContainer else scheme.surfaceContainerHigh,
-                            onClick = {
-                                onSelectGroup(item.groupId)
-                                showGroupsSheet = false
-                            },
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(if (active) hero.primaryFlat else Color.Transparent)
+                                .clickable {
+                                    onSelectGroup(item.groupId)
+                                    showGroupsSheet = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    MemberAvatar(
-                                        name = item.name,
-                                        colorHex = AvatarPaletteHex[idx % AvatarPaletteHex.size],
-                                        size = 40.dp,
+                                MemberAvatar(
+                                    name = item.name,
+                                    colorHex = AvatarPaletteHex[idx % AvatarPaletteHex.size],
+                                    size = 38.dp,
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = if (active) hero.primary else hero.foreground,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = "Участников: ${item.memberCount}, чеков: ${item.receiptCount}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = if (active) scheme.onPrimaryContainer.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = { renamingGroup = item },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = "Переименовать",
-                                            tint = if (active) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { deletingGroup = item },
-                                        modifier = Modifier.size(36.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DeleteOutline,
-                                            contentDescription = "Удалить",
-                                            tint = if (active) scheme.onPrimaryContainer.copy(alpha = 0.8f) else scheme.error,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
+                                    Text(
+                                        text = "Участников: ${item.memberCount}, чеков: ${item.receiptCount}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = hero.foregroundMuted,
+                                    )
                                 }
                             }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { renamingGroup = item },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Переименовать",
+                                        tint = hero.foregroundMuted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { deletingGroup = item },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Удалить",
+                                        tint = hero.danger,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+                        }
+                        if (idx < groups.lastIndex) {
+                            HorizontalDivider(color = hero.divider)
                         }
                     }
                 }
@@ -671,34 +725,34 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Button(
+                    HeroButton(
                         onClick = {
                             showGroupsSheet = false
                             showCreateGroupDialog = true
                         },
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.SHADOW,
+                        height = 46.dp,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Новая", style = MaterialTheme.typography.labelLarge)
                     }
 
-                    FilledTonalButton(
+                    HeroButton(
                         onClick = {
                             showGroupsSheet = false
                             onJoinFriendRoom()
                         },
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(50.dp),
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.FLAT,
+                        height = 46.dp,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.WifiTethering, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Войти рядом", style = MaterialTheme.typography.labelLarge)
+                        Text("Войти", style = MaterialTheme.typography.labelLarge)
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
@@ -711,23 +765,24 @@ fun HomeScreen(
         var editedName by remember(groupToRename.groupId) { mutableStateOf(groupToRename.name) }
         AlertDialog(
             onDismissRequest = { renamingGroup = null },
-            title = { Text("Переименовать комнату") },
+            containerColor = hero.content1,
+            title = { Text("Переименовать комнату", color = hero.foreground) },
             text = {
-                OutlinedTextField(
+                HeroInput(
                     value = editedName,
                     onValueChange = { editedName = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "Название комнаты",
                 )
             },
             confirmButton = {
-                TextButton(
+                HeroButton(
                     onClick = {
                         if (editedName.isNotBlank()) {
                             onRenameGroup(groupToRename.groupId, editedName)
                             renamingGroup = null
                         }
-                    }
+                    },
+                    height = 38.dp,
                 ) { Text("Сохранить") }
             },
             dismissButton = {
@@ -740,18 +795,25 @@ fun HomeScreen(
     if (groupToDelete != null) {
         AlertDialog(
             onDismissRequest = { deletingGroup = null },
-            title = { Text("Удалить комнату?") },
+            containerColor = hero.content1,
+            title = { Text("Удалить комнату?", color = hero.foreground) },
             text = {
-                Text("Комната «${groupToDelete.name}» и все её чеки (${groupToDelete.receiptCount}) будут удалены с этого устройства.")
+                Text(
+                    text = "Комната «${groupToDelete.name}» и все её чеки (${groupToDelete.receiptCount}) будут удалены с этого устройства.",
+                    color = hero.foregroundMuted,
+                )
             },
             confirmButton = {
-                TextButton(
+                HeroButton(
                     onClick = {
                         onDeleteGroup(groupToDelete.groupId)
                         deletingGroup = null
                         showGroupsSheet = false
-                    }
-                ) { Text("Удалить", color = scheme.error) }
+                    },
+                    color = HeroColor.DANGER,
+                    variant = HeroButtonVariant.FLAT,
+                    height = 38.dp,
+                ) { Text("Удалить") }
             },
             dismissButton = {
                 TextButton(onClick = { deletingGroup = null }) { Text("Отмена") }
@@ -780,24 +842,24 @@ fun HomeScreen(
         var newGroupName by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showCreateGroupDialog = false },
-            title = { Text("Новая комната") },
+            containerColor = hero.content1,
+            title = { Text("Новая комната", color = hero.foreground) },
             text = {
-                OutlinedTextField(
+                HeroInput(
                     value = newGroupName,
                     onValueChange = { newGroupName = it },
-                    placeholder = { Text("Например, Поездка в горы") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = "Например, Поездка в горы",
                 )
             },
             confirmButton = {
-                TextButton(
+                HeroButton(
                     onClick = {
                         if (newGroupName.isNotBlank()) {
                             onCreateGroup(newGroupName)
                             showCreateGroupDialog = false
                         }
-                    }
+                    },
+                    height = 38.dp,
                 ) { Text("Создать") }
             },
             dismissButton = {
@@ -811,15 +873,14 @@ fun HomeScreen(
         var pickedHex by remember { mutableStateOf(AvatarPaletteHex[(state.members.size) % AvatarPaletteHex.size]) }
         AlertDialog(
             onDismissRequest = { showAddMemberDialog = false },
-            title = { Text("Добавить друга") },
+            containerColor = hero.content1,
+            title = { Text("Добавить друга", color = hero.foreground) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
+                    HeroInput(
                         value = newName,
                         onValueChange = { newName = it },
-                        placeholder = { Text("Имя участника") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = "Имя участника",
                     )
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -831,7 +892,7 @@ fun HomeScreen(
                                     .size(30.dp)
                                     .clip(CircleShape)
                                     .background(parseHexColor(hex))
-                                    .then(if (hex == pickedHex) Modifier.border(2.5.dp, scheme.onSurface, CircleShape) else Modifier)
+                                    .then(if (hex == pickedHex) Modifier.border(2.5.dp, hero.foreground, CircleShape) else Modifier)
                                     .clickable { pickedHex = hex }
                             )
                         }
@@ -839,13 +900,14 @@ fun HomeScreen(
                 }
             },
             confirmButton = {
-                TextButton(
+                HeroButton(
                     onClick = {
                         if (newName.isNotBlank()) {
                             onAddMember(newName, pickedHex)
                             showAddMemberDialog = false
                         }
-                    }
+                    },
+                    height = 38.dp,
                 ) { Text("Добавить") }
             },
             dismissButton = {
@@ -855,9 +917,13 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * Центральная карточка в эстетике HeroUI Pro:
+ * чистая Zinc-поверхность `content1` с тонким `1dp` контуром, мягким радиальным свечением акцента в углу,
+ * вложенной `content2` строкой баланса и упругими чипами присутствия.
+ */
 @Composable
-private fun TurnHeroCard(
+private fun HeroTurnCard(
     suggestedMember: MemberState,
     suggestedBalance: Long,
     members: List<MemberState>,
@@ -865,321 +931,226 @@ private fun TurnHeroCard(
     onTogglePresence: (String) -> Unit,
     onOpenSettle: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val colors = LocalRazdeliColors.current
-    val isDark = colors.isDark
-    val burstShape = MaterialShapes.SoftBurst.toShape()
-    val cloverShape = MaterialShapes.Clover4Leaf.toShape()
-    val haloShape = MaterialShapes.Cookie9Sided.toShape()
-
-    val heroBgBrush = if (isDark) {
-        Brush.linearGradient(
-            listOf(
-                scheme.surfaceContainerHigh,
-                scheme.surfaceContainerLow,
-            )
-        )
-    } else {
-        // Благородная тёмно-графитовая карта (как Google Wallet / Apple Card) с деликатным акцентом темы
-        Brush.linearGradient(
-            listOf(
-                Color(0xFF1D202C),
-                Color(0xFF14161F),
-            )
-        )
-    }
-    val heroFg = Color(0xFFF6F7FB)
-    val heroFgMuted = Color(0xFFB4B9C8)
-    val heroGlass = Color.White.copy(alpha = if (isDark) 0.08f else 0.11f)
-    val heroAccentBlob = scheme.primary.copy(alpha = if (isDark) 0.14f else 0.18f)
+    val hero = HeroTheme.colors
     val haptic = LocalHapticFeedback.current
 
-    // Плавное фоновое дыхание и вращение геометрических фигур (только GPU graphicsLayer)
-    val ambientTransition = rememberInfiniteTransition(label = "heroAmbient")
-    val burstRotation by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 48_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "burstRot",
-    )
-    val cloverBreath by ambientTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.07f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5_200),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "cloverScale",
-    )
     val animatedHeroBalance by animateFloatAsState(
         targetValue = suggestedBalance.toFloat(),
         animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
         label = "heroBalanceRoll",
     )
+    val amountColor by animateColorAsState(
+        targetValue = when {
+            suggestedBalance < 0L -> hero.danger
+            suggestedBalance > 0L -> hero.success
+            else -> hero.foreground
+        },
+        animationSpec = tween(220),
+        label = "heroAmountColor",
+    )
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(32.dp))
-            .background(heroBgBrush)
-            .then(
-                if (isDark) Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(32.dp))
-                else Modifier
-            )
+    HeroCard(
+        shape = RoundedCornerShape(HeroRadius.XLarge),
+        contentPadding = PaddingValues(0.dp),
     ) {
-        // Деликатные живые геометрические акценты без кислотности
         Box(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = 42.dp, y = (-34).dp)
-                .size(182.dp)
-                .graphicsLayer { rotationZ = burstRotation }
-                .clip(burstShape)
-                .background(heroAccentBlob)
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .offset(x = (-28).dp, y = 30.dp)
-                .size(124.dp)
-                .graphicsLayer {
-                    scaleX = cloverBreath
-                    scaleY = cloverBreath
-                }
-                .clip(cloverShape)
-                .background(Color.White.copy(alpha = 0.04f))
-        )
-
-        Column(
-            modifier = Modifier.padding(top = 18.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            // Верхняя полоса бейджей
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = heroGlass,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Payments,
-                            contentDescription = null,
-                            tint = heroFg,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Text(
-                            text = "Очередь платить",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = heroFg,
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = CircleShape,
-                    color = heroGlass,
-                ) {
-                    Text(
-                        text = "За столом ${presentMemberIds.size} из ${members.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = heroFg,
-                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                .fillMaxWidth()
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            hero.primary.copy(alpha = if (hero.isDark) 0.16f else 0.08f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(920f, 80f),
+                        radius = 640f,
                     )
-                }
-            }
-
-            // Главный фокус: плавная смена участника при переключении «За столом»
-            AnimatedContent(
-                targetState = suggestedMember,
-                transitionSpec = {
-                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = spring(0.75f, Spring.StiffnessMediumLow))) togetherWith
-                        (fadeOut(tween(140)) + scaleOut(targetScale = 0.96f))
-                },
-                label = "heroMemberSwap",
-            ) { member ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(74.dp)
-                            .clip(haloShape)
-                            .background(Color.White.copy(alpha = if (isDark) 0.12f else 0.14f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        MemberAvatar(
-                            name = member.displayName,
-                            colorHex = member.avatarColorHex,
-                            size = 62.dp,
-                            memberId = member.memberId,
-                        )
-                    }
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Text(
-                            text = member.displayName,
-                            style = MaterialTheme.typography.displaySmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = heroFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = heroFgMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-
-            // Выделенная скульптурная панель суммы с плавно перетекающим счётчиком
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                shape = RoundedCornerShape(22.dp),
-                color = if (isDark) scheme.surface.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.96f),
-                onClick = onOpenSettle,
-            ) {
-                val amountColor by animateColorAsState(
-                    targetValue = when {
-                        suggestedBalance < 0L -> colors.neg
-                        suggestedBalance > 0L -> colors.pos
-                        else -> scheme.onSurface
-                    },
-                    animationSpec = tween(250),
-                    label = "heroAmountColor",
                 )
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                        .padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = "Текущий баланс",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant,
-                        )
-                        FormattedMoneyText(
-                            minor = animatedHeroBalance.toLong(),
-                            withSign = true,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = amountColor,
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.primaryContainer,
+                    HeroChip(
+                        text = "Очередь платить",
+                        color = HeroColor.PRIMARY,
+                        variant = HeroChipVariant.FLAT,
+                        leadingIcon = Icons.Rounded.Payments,
+                    )
+                    HeroChip(
+                        text = "За столом ${presentMemberIds.size} из ${members.size}",
+                        color = HeroColor.SUCCESS,
+                        variant = HeroChipVariant.DOT,
+                    )
+                }
+
+                AnimatedContent(
+                    targetState = suggestedMember,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith
+                            (fadeOut(tween(140)) + scaleOut(targetScale = 0.97f))
+                    },
+                    label = "heroMemberSwap",
+                ) { member ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        Box(
+                            modifier = Modifier
+                                .size(62.dp)
+                                .clip(CircleShape)
+                                .border(1.5.dp, hero.dividerStrong, CircleShape)
+                                .padding(3.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MemberAvatar(
+                                name = member.displayName,
+                                colorHex = member.avatarColorHex,
+                                size = 54.dp,
+                                memberId = member.memberId,
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = "Закрыть",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = scheme.onPrimaryContainer,
+                                text = member.displayName,
+                                style = MaterialTheme.typography.headlineLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = hero.foreground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = null,
-                                tint = scheme.onPrimaryContainer,
-                                modifier = Modifier.size(16.dp),
+                            Text(
+                                text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hero.foregroundMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                 }
-            }
 
-            // Горизонтальная лента «За столом» без обрезки внутри рамки
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                members.forEach { member ->
-                    val on = member.memberId in presentMemberIds
-                    val chipBg by animateColorAsState(
-                        targetValue = if (on) {
-                            if (isDark) scheme.primary else Color.White
-                        } else {
-                            heroGlass
-                        },
-                        animationSpec = tween(200),
-                        label = "chipBg",
-                    )
-                    val chipFg by animateColorAsState(
-                        targetValue = if (on) {
-                            if (isDark) scheme.onPrimary else Color(0xFF141824)
-                        } else {
-                            heroFgMuted
-                        },
-                        animationSpec = tween(200),
-                        label = "chipFg",
-                    )
-                    Surface(
-                        shape = CircleShape,
-                        color = chipBg,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onTogglePresence(member.memberId)
-                        },
+                // Вложенная Zinc-панель баланса `content2`
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = RoundedCornerShape(HeroRadius.Medium),
+                    color = hero.content2,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
+                    onClick = onOpenSettle,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium))
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = "Текущий баланс",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = hero.foregroundMuted,
+                            )
+                            FormattedMoneyText(
+                                minor = animatedHeroBalance.toLong(),
+                                withSign = true,
+                                fontSize = 23.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = amountColor,
+                            )
+                        }
+                        HeroButton(
+                            onClick = onOpenSettle,
+                            color = HeroColor.PRIMARY,
+                            variant = HeroButtonVariant.FLAT,
+                            shape = RoundedCornerShape(HeroRadius.Small),
+                            height = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
                         ) {
-                            AnimatedVisibility(
-                                visible = on,
-                                enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)) + expandHorizontally(),
-                                exit = scaleOut() + shrinkHorizontally(),
+                            Text("Закрыть", style = MaterialTheme.typography.labelLarge)
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                // Горизонтальная лента чипов присутствия HeroUI
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    members.forEach { member ->
+                        val on = member.memberId in presentMemberIds
+                        val chipBg by animateColorAsState(
+                            targetValue = if (on) hero.primaryFlat else hero.content2,
+                            animationSpec = tween(180),
+                            label = "heroPresBg",
+                        )
+                        val chipFg by animateColorAsState(
+                            targetValue = if (on) hero.primary else hero.foregroundMuted,
+                            animationSpec = tween(180),
+                            label = "heroPresFg",
+                        )
+                        val chipBorder by animateColorAsState(
+                            targetValue = if (on) hero.primary.copy(alpha = 0.45f) else hero.divider,
+                            animationSpec = tween(180),
+                            label = "heroPresBorder",
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = chipBg,
+                            border = androidx.compose.foundation.BorderStroke(1.dp, chipBorder),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onTogglePresence(member.memberId)
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium))
+                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = if (isDark) scheme.onPrimary else scheme.primary,
-                                    modifier = Modifier.size(15.dp),
+                                AnimatedVisibility(
+                                    visible = on,
+                                    enter = scaleIn(spring(0.6f, Spring.StiffnessMedium)) + expandHorizontally(),
+                                    exit = scaleOut() + shrinkHorizontally(),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        tint = chipFg,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
+                                Text(
+                                    text = member.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chipFg,
                                 )
                             }
-                            Text(
-                                text = member.displayName,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = chipFg,
-                            )
                         }
                     }
                 }
@@ -1189,39 +1160,37 @@ private fun TurnHeroCard(
 }
 
 @Composable
-private fun BentoQuickStatsRow(
+private fun HeroBentoStatsRow(
     receiptCount: Int,
     totalSpentMinor: Long,
     transferCount: Int,
     onOpenSettle: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val hero = HeroTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Surface(
+        HeroCard(
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(24.dp),
-            color = scheme.surfaceContainerLow,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(hero.primaryFlat),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                         contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(19.dp),
+                        tint = hero.primary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -1229,42 +1198,40 @@ private fun BentoQuickStatsRow(
                         text = MoneyMath.formatRubles(totalSpentMinor),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
+                        color = hero.foreground,
                         maxLines = 1,
                     )
                     Text(
                         text = formatReceiptsCountRu(receiptCount),
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        color = hero.foregroundMuted,
                         maxLines = 1,
                     )
                 }
             }
         }
 
-        Surface(
+        HeroCard(
             modifier = Modifier.weight(1f),
-            shape = RoundedCornerShape(24.dp),
-            color = scheme.surfaceContainerLow,
             onClick = onOpenSettle,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(11.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(scheme.secondaryContainer),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(hero.secondaryFlat),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SwapHoriz,
                         contentDescription = null,
-                        tint = scheme.onSecondaryContainer,
-                        modifier = Modifier.size(20.dp),
+                        tint = hero.secondary,
+                        modifier = Modifier.size(19.dp),
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
@@ -1272,15 +1239,315 @@ private fun BentoQuickStatsRow(
                         text = if (transferCount == 0) "Всё закрыто" else formatTransfersCountRu(transferCount),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
+                        color = hero.foreground,
                         maxLines = 1,
                     )
                     Text(
                         text = if (transferCount == 0) "Долгов нет" else "Оптимум расчёта",
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        color = hero.foregroundMuted,
                         maxLines = 1,
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroBalancesSection(
+    members: List<MemberState>,
+    balances: Map<String, Long>,
+    maxAbsBalance: Long,
+    myMemberId: String?,
+    onAddMemberClick: () -> Unit,
+    onEditMemberClick: (MemberState) -> Unit,
+    onOpenSettle: () -> Unit,
+) {
+    val hero = HeroTheme.colors
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Баланс группы",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = hero.foregroundMuted,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                HeroIconButton(
+                    icon = Icons.Rounded.PersonAdd,
+                    contentDescription = "Добавить друга",
+                    onClick = onAddMemberClick,
+                    size = 32.dp,
+                    iconSize = 17.dp,
+                    shape = RoundedCornerShape(HeroRadius.Small),
+                )
+                HeroButton(
+                    onClick = onOpenSettle,
+                    color = HeroColor.PRIMARY,
+                    variant = HeroButtonVariant.LIGHT,
+                    height = 32.dp,
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("Закрыть долги", style = MaterialTheme.typography.labelLarge)
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+        }
+
+        HeroCard(contentPadding = PaddingValues(0.dp)) {
+            members.forEachIndexed { idx, member ->
+                val bal = balances[member.memberId] ?: 0L
+                val balColor = when {
+                    bal > 0L -> hero.success
+                    bal < 0L -> hero.danger
+                    else -> hero.foregroundMuted
+                }
+                val balPillBg = when {
+                    bal > 0L -> hero.successFlat
+                    bal < 0L -> hero.dangerFlat
+                    else -> hero.content2
+                }
+                val barFraction = (abs(bal).toFloat() / maxAbsBalance.toFloat()).coerceIn(0f, 1f)
+                val animatedBar by animateFloatAsState(
+                    targetValue = if (bal == 0L) 0f else barFraction,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    label = "heroBar_${member.memberId}",
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onEditMemberClick(member) }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        MemberAvatar(
+                            name = member.displayName,
+                            colorHex = member.avatarColorHex,
+                            size = 40.dp,
+                            memberId = member.memberId,
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = member.displayName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (member.memberId == myMemberId) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = hero.primaryFlat,
+                                    ) {
+                                        Text(
+                                            text = "вы",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = hero.primary,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { animatedBar },
+                                color = balColor,
+                                trackColor = hero.content2,
+                                strokeCap = StrokeCap.Round,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
+                                modifier = Modifier
+                                    .fillMaxWidth(0.75f)
+                                    .height(4.dp),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Surface(
+                        shape = RoundedCornerShape(HeroRadius.Small),
+                        color = balPillBg,
+                    ) {
+                        FormattedMoneyText(
+                            minor = bal,
+                            withSign = true,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = balColor,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                if (idx < members.lastIndex) {
+                    HorizontalDivider(
+                        color = hero.divider,
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroReceiptsSection(
+    receipts: List<ReceiptState>,
+    members: Map<String, MemberState>,
+    summary: BalanceSummary,
+    myMemberId: String?,
+    onOpenReceipt: (String) -> Unit,
+) {
+    val hero = HeroTheme.colors
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Недавние чеки",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = hero.foregroundMuted,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+
+        if (receipts.isEmpty()) {
+            HeroCard(contentPadding = PaddingValues(24.dp)) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Чеков пока нет. Нажмите «Снять чек» внизу.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = hero.foregroundMuted,
+                    )
+                }
+            }
+        } else {
+            HeroCard(contentPadding = PaddingValues(0.dp)) {
+                receipts.forEachIndexed { idx, receipt ->
+                    val bd = summary.receiptBreakdowns[receipt.receiptId]
+                    val payerName = members[receipt.paidByMemberId]?.displayName ?: "Участник"
+                    val unassigned = bd?.unassignedItemIds?.size ?: 0
+                    val doneCount = receipt.items.size - unassigned
+                    val myShare = myMemberId?.let { bd?.memberConsumedMinor?.get(it) ?: 0L } ?: 0L
+                    val dateText = remember(receipt.purchasedAtMs) { formatReceiptDateFast(receipt.purchasedAtMs) }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenReceipt(receipt.receiptId) }
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            StatusRingIcon(doneCount = doneCount, totalCount = receipt.items.size)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = receipt.merchantName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "$payerName, $dateText",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = hero.foregroundMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                FormattedMoneyText(
+                                    minor = receipt.totalMinor,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = hero.foreground,
+                                )
+                                if (unassigned > 0) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = hero.warningFlat,
+                                    ) {
+                                        Text(
+                                            text = "Осталось $unassigned",
+                                            color = hero.warning,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                } else if (myShare > 0L) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = hero.successFlat,
+                                    ) {
+                                        Text(
+                                            text = "вы ${MoneyMath.formatRubles(myShare)}",
+                                            color = hero.success,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = hero.foregroundSubtle,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    if (idx < receipts.lastIndex) {
+                        HorizontalDivider(
+                            color = hero.divider,
+                            modifier = Modifier.padding(horizontal = 14.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1309,319 +1576,6 @@ private fun formatTransfersCountRu(n: Int): String {
         else -> "переводов"
     }
     return "$n $word"
-}
-
-@Composable
-private fun BalancesCardSection(
-    members: List<MemberState>,
-    balances: Map<String, Long>,
-    maxAbsBalance: Long,
-    myMemberId: String?,
-    onAddMemberClick: () -> Unit,
-    onEditMemberClick: (MemberState) -> Unit,
-    onOpenSettle: () -> Unit,
-) {
-    val colors = LocalRazdeliColors.current
-    val scheme = MaterialTheme.colorScheme
-
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Баланс группы",
-                style = MaterialTheme.typography.titleSmall,
-                color = scheme.primary,
-            )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilledTonalIconButton(
-                    onClick = onAddMemberClick,
-                    modifier = Modifier.size(34.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = "Добавить друга",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                TextButton(
-                    onClick = onOpenSettle,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text("Закрыть долги", style = MaterialTheme.typography.labelLarge)
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-        }
-
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            members.forEachIndexed { idx, member ->
-                val bal = balances[member.memberId] ?: 0L
-                val balColor = when {
-                    bal > 0L -> colors.pos
-                    bal < 0L -> colors.neg
-                    else -> scheme.onSurfaceVariant
-                }
-                val balPillBg = when {
-                    bal > 0L -> colors.posSoft
-                    bal < 0L -> colors.negSoft
-                    else -> scheme.surfaceContainer
-                }
-                val barFraction = (abs(bal).toFloat() / maxAbsBalance.toFloat()).coerceIn(0f, 1f)
-                val animatedBar by animateFloatAsState(
-                    targetValue = if (bal == 0L) 0f else barFraction,
-                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-                    label = "memberBar_${member.memberId}",
-                )
-
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = expressiveListItemShape(idx, members.size),
-                    color = scheme.surfaceContainerLow,
-                    onClick = { onEditMemberClick(member) },
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 13.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            MemberAvatar(
-                                name = member.displayName,
-                                colorHex = member.avatarColorHex,
-                                size = 42.dp,
-                                memberId = member.memberId,
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        text = member.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    if (member.memberId == myMemberId) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = scheme.primaryContainer,
-                                        ) {
-                                            Text(
-                                                text = "вы",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = scheme.onPrimaryContainer,
-                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                LinearProgressIndicator(
-                                    progress = { animatedBar },
-                                    color = balColor,
-                                    trackColor = scheme.surfaceContainerHigh,
-                                    strokeCap = StrokeCap.Round,
-                                    gapSize = 0.dp,
-                                    drawStopIndicator = {},
-                                    modifier = Modifier
-                                        .fillMaxWidth(0.76f)
-                                        .height(5.dp),
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = balPillBg,
-                        ) {
-                            FormattedMoneyText(
-                                minor = bal,
-                                withSign = true,
-                                fontSize = 14.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = balColor,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ReceiptsCardSection(
-    receipts: List<ReceiptState>,
-    members: Map<String, MemberState>,
-    summary: BalanceSummary,
-    myMemberId: String?,
-    onOpenReceipt: (String) -> Unit,
-) {
-    val colors = LocalRazdeliColors.current
-    val scheme = MaterialTheme.colorScheme
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = "Недавние чеки",
-            style = MaterialTheme.typography.titleSmall,
-            color = scheme.primary,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-
-        if (receipts.isEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerLow,
-            ) {
-                Box(
-                    modifier = Modifier.padding(26.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "Чеков пока нет. Нажмите «Снять чек» внизу.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                receipts.forEachIndexed { idx, receipt ->
-                    val bd = summary.receiptBreakdowns[receipt.receiptId]
-                    val payerName = members[receipt.paidByMemberId]?.displayName ?: "Участник"
-                    val unassigned = bd?.unassignedItemIds?.size ?: 0
-                    val doneCount = receipt.items.size - unassigned
-                    val myShare = myMemberId?.let { bd?.memberConsumedMinor?.get(it) ?: 0L } ?: 0L
-                    val dateText = remember(receipt.purchasedAtMs) { formatReceiptDateFast(receipt.purchasedAtMs) }
-
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = expressiveListItemShape(idx, receipts.size),
-                        color = scheme.surfaceContainerLow,
-                        onClick = { onOpenReceipt(receipt.receiptId) },
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                StatusRingIcon(doneCount = doneCount, totalCount = receipt.items.size)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = receipt.merchantName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "$payerName, $dateText",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = scheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(8.dp))
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                                ) {
-                                    FormattedMoneyText(
-                                        minor = receipt.totalMinor,
-                                        fontSize = 15.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                    )
-                                    if (unassigned > 0) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = colors.warnSoft,
-                                        ) {
-                                            Text(
-                                                text = "Осталось $unassigned",
-                                                color = colors.warn,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    } else if (myShare > 0L) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = colors.posSoft,
-                                        ) {
-                                            Text(
-                                                text = "вы ${MoneyMath.formatRubles(myShare)}",
-                                                color = colors.pos,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
-                                    contentDescription = null,
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 private fun formatReceiptDateFast(epochMs: Long): String {

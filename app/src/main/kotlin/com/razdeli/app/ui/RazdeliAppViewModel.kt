@@ -16,6 +16,7 @@ import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelUiState
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
+import com.razdeli.app.sync.AppUpdateState
 import com.razdeli.app.sync.BackgroundSyncWorker
 import com.razdeli.app.sync.LanMdnsSyncManager
 import com.razdeli.app.sync.LanSyncState
@@ -23,7 +24,9 @@ import com.razdeli.app.sync.NearbyMode
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.NearbyRoomState
 import com.razdeli.app.sync.NostrRelaySyncManager
+import com.razdeli.app.sync.RelayAppUpdater
 import com.razdeli.app.sync.RelaySyncState
+import com.razdeli.app.ui.heroui.HeroAccentPreset
 import com.razdeli.domain.balance.BalanceSummary
 import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.ReceiptAdjustmentData
@@ -59,6 +62,7 @@ class RazdeliAppViewModel(
     val nearby: NearbyRoomManager,
     val relaySync: NostrRelaySyncManager,
     val lanSync: LanMdnsSyncManager,
+    val appUpdater: RelayAppUpdater,
     val modelManager: LocalModelManager,
     val vlmEngine: LocalVlmReceiptEngine,
     val photoStore: ReceiptPhotoStore,
@@ -74,6 +78,7 @@ class RazdeliAppViewModel(
     val nearbyState: StateFlow<NearbyRoomState> = nearby.state
     val relaySyncState: StateFlow<RelaySyncState> = relaySync.state
     val lanSyncState: StateFlow<LanSyncState> = lanSync.state
+    val appUpdateState: StateFlow<AppUpdateState> = appUpdater.state
     val localModelState: StateFlow<LocalModelUiState> = modelManager.state
     val settings: StateFlow<AppSettings> = preferences.settings
 
@@ -156,6 +161,7 @@ class RazdeliAppViewModel(
         lanSync.startIfEnabled()
         if (preferences.settings.value.relaySyncEnabled) {
             relaySync.triggerSyncAsync()
+            appUpdater.checkForUpdatesAsync(silent = true)
         }
     }
 
@@ -165,8 +171,26 @@ class RazdeliAppViewModel(
 
     fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
     fun setDynamicColor(enabled: Boolean) = preferences.setDynamicColor(enabled)
+    fun setHeroAccent(accent: HeroAccentPreset) = preferences.setHeroAccent(accent)
     fun setRoundTransfersTo10(enabled: Boolean) = preferences.setRoundTransfersTo10(enabled)
     fun setSmartHabitsEnabled(enabled: Boolean) = preferences.setSmartHabitsEnabled(enabled)
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch {
+            val found = appUpdater.checkForUpdates(silent = false)
+            showToast(
+                if (found != null) "Доступна версия ${found.versionName}" else "У вас последняя версия"
+            )
+        }
+    }
+
+    fun installAppUpdate() {
+        if (appUpdater.state.value.verifiedApkFile?.exists() == true) {
+            appUpdater.installVerifiedApk()
+        } else {
+            appUpdater.downloadAndInstallUpdate { _, msg -> showToast(msg) }
+        }
+    }
 
     fun setRelaySyncEnabled(context: Context, enabled: Boolean) {
         preferences.setRelaySyncEnabled(enabled)
@@ -514,6 +538,7 @@ class RazdeliAppViewModel(
         private val nearby: NearbyRoomManager,
         private val relaySync: NostrRelaySyncManager,
         private val lanSync: LanMdnsSyncManager,
+        private val appUpdater: RelayAppUpdater,
         private val modelManager: LocalModelManager,
         private val vlmEngine: LocalVlmReceiptEngine,
         private val photoStore: ReceiptPhotoStore,
@@ -527,6 +552,7 @@ class RazdeliAppViewModel(
                 nearby,
                 relaySync,
                 lanSync,
+                appUpdater,
                 modelManager,
                 vlmEngine,
                 photoStore,

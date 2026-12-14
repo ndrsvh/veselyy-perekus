@@ -1,6 +1,7 @@
 package com.razdeli.app.data
 
 import android.content.Context
+import com.razdeli.app.ui.heroui.HeroAccentPreset
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -13,7 +14,8 @@ enum class ThemeMode {
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
+    val dynamicColor: Boolean = false,
+    val heroAccent: HeroAccentPreset = HeroAccentPreset.BLUE,
     val roundTransfersTo10: Boolean = false,
     val smartHabitsEnabled: Boolean = true,
     val relaySyncEnabled: Boolean = true,
@@ -42,9 +44,13 @@ class AppPreferences(context: Context) {
                 .distinct()
                 .ifEmpty { DEFAULT_RELAYS }
         }
+        val accentStr = prefs.getString(KEY_HERO_ACCENT, HeroAccentPreset.BLUE.name)
+        val accent = runCatching { HeroAccentPreset.valueOf(accentStr ?: HeroAccentPreset.BLUE.name) }
+            .getOrDefault(HeroAccentPreset.BLUE)
         return AppSettings(
             themeMode = theme,
-            dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, true),
+            dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
+            heroAccent = accent,
             roundTransfersTo10 = prefs.getBoolean(KEY_ROUND_10, false),
             smartHabitsEnabled = prefs.getBoolean(KEY_SMART_HABITS, true),
             relaySyncEnabled = prefs.getBoolean(KEY_RELAY_SYNC_ENABLED, true),
@@ -61,6 +67,11 @@ class AppPreferences(context: Context) {
     fun setDynamicColor(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_DYNAMIC_COLOR, enabled).apply()
         _settings.value = _settings.value.copy(dynamicColor = enabled)
+    }
+
+    fun setHeroAccent(accent: HeroAccentPreset) {
+        prefs.edit().putString(KEY_HERO_ACCENT, accent.name).apply()
+        _settings.value = _settings.value.copy(heroAccent = accent)
     }
 
     fun setRoundTransfersTo10(enabled: Boolean) {
@@ -138,6 +149,7 @@ class AppPreferences(context: Context) {
 
         private const val KEY_THEME = "theme_mode"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
+        private const val KEY_HERO_ACCENT = "hero_accent"
         private const val KEY_ROUND_10 = "round_10"
         private const val KEY_SMART_HABITS = "smart_habits"
         private const val KEY_RELAY_SYNC_ENABLED = "relay_sync_enabled"

@@ -9,12 +9,12 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -41,22 +40,12 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -73,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.razdeli.app.sync.LanSyncState
 import com.razdeli.app.sync.NearbyMode
 import com.razdeli.app.sync.NearbyRoomManager
@@ -84,8 +74,19 @@ import com.razdeli.app.ui.SyncSheetTab
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.NearbyOrbAnimation
 import com.razdeli.app.ui.components.RoomInviteQrCode
-import com.razdeli.app.ui.components.expressiveListItemShape
 import com.razdeli.app.ui.components.scanQrTextFromImageUri
+import com.razdeli.app.ui.heroui.HeroButton
+import com.razdeli.app.ui.heroui.HeroButtonVariant
+import com.razdeli.app.ui.heroui.HeroCard
+import com.razdeli.app.ui.heroui.HeroChip
+import com.razdeli.app.ui.heroui.HeroChipVariant
+import com.razdeli.app.ui.heroui.HeroColor
+import com.razdeli.app.ui.heroui.HeroIconButton
+import com.razdeli.app.ui.heroui.HeroInput
+import com.razdeli.app.ui.heroui.HeroRadius
+import com.razdeli.app.ui.heroui.HeroSwitch
+import com.razdeli.app.ui.heroui.HeroTabs
+import com.razdeli.app.ui.heroui.HeroTheme
 import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
@@ -121,7 +122,7 @@ fun SyncBottomSheet(
     onExportFile: () -> Unit,
     onImportFileRequested: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val hero = HeroTheme.colors
     val context = LocalContext.current
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -150,7 +151,7 @@ fun SyncBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = scheme.surface,
+        containerColor = hero.background,
     ) {
         Column(
             modifier = Modifier
@@ -158,7 +159,7 @@ fun SyncBottomSheet(
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -170,40 +171,35 @@ fun SyncBottomSheet(
                         text = "Синхронизация",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
+                        color = hero.foreground,
                     )
                     if (groupName.isNotBlank()) {
                         Text(
                             text = groupName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.foregroundMuted,
                         )
                     }
                 }
-                FilledTonalIconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
-                }
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
+                    onClick = onDismiss,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                )
             }
 
-            val tabs = listOf(
-                SyncSheetTab.AUTO to "Авто",
-                SyncSheetTab.NEARBY to "Рядом",
-                SyncSheetTab.FILE to "Файл",
+            val tabs = listOf(SyncSheetTab.AUTO, SyncSheetTab.NEARBY, SyncSheetTab.FILE)
+            HeroTabs(
+                tabs = listOf("Авто", "Рядом", "Файл"),
+                selectedIndex = tabs.indexOf(sheetState.tab).coerceAtLeast(0),
+                onSelect = { onSelectTab(tabs[it]) },
             )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                tabs.forEachIndexed { idx, (tab, label) ->
-                    SegmentedButton(
-                        selected = sheetState.tab == tab,
-                        onClick = { onSelectTab(tab) },
-                        shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
-                        label = { Text(label, maxLines = 1) },
-                    )
-                }
-            }
 
             when (sheetState.tab) {
                 SyncSheetTab.AUTO -> {
-                    AutoSyncTabContent(
+                    HeroAutoSyncTab(
                         groupName = groupName,
                         inviteLink = inviteLink,
                         relaySyncState = relaySyncState,
@@ -217,7 +213,7 @@ fun SyncBottomSheet(
                 }
 
                 SyncSheetTab.NEARBY -> {
-                    NearbyTabContent(
+                    HeroNearbyTab(
                         myDisplayName = myDisplayName,
                         role = sheetState.role,
                         nearbyState = nearbyState,
@@ -231,7 +227,7 @@ fun SyncBottomSheet(
                 }
 
                 SyncSheetTab.FILE -> {
-                    FileTabContent(
+                    HeroFileTab(
                         onExportFile = onExportFile,
                         onImportFileRequested = onImportFileRequested,
                     )
@@ -244,7 +240,7 @@ fun SyncBottomSheet(
 }
 
 @Composable
-private fun AutoSyncTabContent(
+private fun HeroAutoSyncTab(
     groupName: String,
     inviteLink: String?,
     relaySyncState: RelaySyncState,
@@ -255,7 +251,7 @@ private fun AutoSyncTabContent(
     onJoinByInviteCode: (String) -> Boolean,
     onShowToast: (String) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val hero = HeroTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showQr by remember { mutableStateOf(false) }
@@ -269,11 +265,7 @@ private fun AutoSyncTabContent(
         if (ok && uri != null) {
             scope.launch {
                 val scanned = scanQrTextFromImageUri(context, uri)
-                if (scanned != null) {
-                    onJoinByInviteCode(scanned)
-                } else {
-                    onShowToast("QR-код не найден на снимке")
-                }
+                if (scanned != null) onJoinByInviteCode(scanned) else onShowToast("QR-код не найден на снимке")
             }
         }
     }
@@ -283,53 +275,38 @@ private fun AutoSyncTabContent(
         if (uri != null) {
             scope.launch {
                 val scanned = scanQrTextFromImageUri(context, uri)
-                if (scanned != null) {
-                    onJoinByInviteCode(scanned)
-                } else {
-                    onShowToast("QR-код не найден на картинке")
-                }
+                if (scanned != null) onJoinByInviteCode(scanned) else onShowToast("QR-код не найден на картинке")
             }
         }
     }
 
-    // Карточка удалённого приглашения и входа по коду / ссылке / QR
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    // 1. Удалённый вход по коду / ссылке / QR
+    HeroCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(scheme.primaryContainer),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(hero.primaryFlat),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Link,
-                        contentDescription = null,
-                        tint = scheme.onPrimaryContainer,
-                    )
+                    Icon(Icons.Rounded.Link, contentDescription = null, tint = hero.primary, modifier = Modifier.size(20.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Удалённый вход по коду или QR",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+                        color = hero.foreground,
                     )
                     Text(
                         text = "Без файлов и Bluetooth — работает из любого города",
                         style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
+                        color = hero.foregroundMuted,
                     )
                 }
             }
@@ -339,7 +316,7 @@ private fun AutoSyncTabContent(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Button(
+                    HeroButton(
                         onClick = {
                             val shareText = "Присоединяйся к комнате «${groupName.ifBlank { "Весёлый перекус" }}»:\n$inviteLink"
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -348,33 +325,37 @@ private fun AutoSyncTabContent(
                             }
                             context.startActivity(Intent.createChooser(intent, "Пригласить в комнату"))
                         },
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp),
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.SHADOW,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Ссылка", maxLines = 1)
+                        Text("Ссылка", style = MaterialTheme.typography.labelLarge)
                     }
-                    FilledTonalButton(
+                    HeroIconButton(
+                        icon = Icons.Rounded.ContentCopy,
+                        contentDescription = "Скопировать",
                         onClick = {
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             cm.setPrimaryClip(ClipData.newPlainText("Приглашение", inviteLink))
                             onShowToast("Код приглашения скопирован")
                         },
-                        shape = CircleShape,
-                        modifier = Modifier.height(44.dp),
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Скопировать", modifier = Modifier.size(17.dp))
-                    }
-                    FilledTonalButton(
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.FLAT,
+                        size = 42.dp,
+                        iconSize = 18.dp,
+                    )
+                    HeroIconButton(
+                        icon = Icons.Rounded.QrCode2,
+                        contentDescription = "Показать QR",
                         onClick = { showQr = !showQr },
-                        shape = CircleShape,
-                        modifier = Modifier.height(44.dp),
-                    ) {
-                        Icon(Icons.Rounded.QrCode2, contentDescription = "Показать QR", modifier = Modifier.size(19.dp))
-                    }
+                        color = if (showQr) HeroColor.SECONDARY else HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.FLAT,
+                        size = 42.dp,
+                        iconSize = 20.dp,
+                    )
                 }
 
                 AnimatedVisibility(visible = showQr) {
@@ -389,43 +370,40 @@ private fun AutoSyncTabContent(
                         Text(
                             text = "Покажите этот QR другу — чеки загрузятся сами",
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
+                            color = hero.foregroundMuted,
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
             }
 
-            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+            HorizontalDivider(color = hero.divider)
 
-            OutlinedTextField(
+            HeroInput(
                 value = joinInput,
                 onValueChange = { joinInput = it },
-                placeholder = { Text("Вставьте код или ссылку perekus://…") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth(),
+                placeholder = "Вставьте код или ссылку perekus://…",
             )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
+                HeroButton(
                     onClick = {
                         if (onJoinByInviteCode(joinInput)) {
                             joinInput = ""
                         }
                     },
                     enabled = joinInput.isNotBlank(),
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
+                    color = HeroColor.PRIMARY,
+                    variant = HeroButtonVariant.SOLID,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f),
                 ) {
-                    Text("Войти по коду")
+                    Text("Войти по коду", style = MaterialTheme.typography.labelLarge)
                 }
-                FilledTonalButton(
+                HeroButton(
                     onClick = {
                         runCatching {
                             val dir = File(context.cacheDir, "qr_scans").apply { mkdirs() }
@@ -439,27 +417,21 @@ private fun AutoSyncTabContent(
                             )
                         }
                     },
-                    shape = CircleShape,
-                    modifier = Modifier.height(44.dp),
+                    color = HeroColor.DEFAULT,
+                    variant = HeroButtonVariant.FLAT,
+                    height = 42.dp,
                 ) {
                     Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("QR")
+                    Text("QR", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
     }
 
-    // Карточка E2EE-релеев (асинхронный децентрализованный синк через интернет)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+    // 2. E2EE Nostr-релеи
+    HeroCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -472,15 +444,16 @@ private fun AutoSyncTabContent(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(if (relaySyncState.enabled) scheme.primaryContainer else scheme.surfaceContainerHighest),
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (relaySyncState.enabled) hero.successFlat else hero.content2),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (relaySyncState.enabled) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
                             contentDescription = null,
-                            tint = if (relaySyncState.enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                            tint = if (relaySyncState.enabled) hero.success else hero.foregroundMuted,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     Column {
@@ -488,7 +461,7 @@ private fun AutoSyncTabContent(
                             text = "E2EE-релеи (Nostr)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
+                            color = hero.foreground,
                         )
                         val statusText = when {
                             !relaySyncState.enabled -> "Выключено"
@@ -496,89 +469,72 @@ private fun AutoSyncTabContent(
                             relaySyncState.lastError != null -> relaySyncState.lastError
                             relaySyncState.lastSyncAtMs > 0L -> {
                                 val t = SYNC_TIME_FMT.get()?.format(Date(relaySyncState.lastSyncAtMs)).orEmpty()
-                                "Релеев: ${relaySyncState.reachableRelays} из ${relaySyncState.totalRelays}, обновлено в $t"
+                                "Релеев: ${relaySyncState.reachableRelays} из ${relaySyncState.totalRelays}, в $t"
                             }
                             else -> "Готово (${relaySyncState.totalRelays} релея)"
                         }
                         Text(
                             text = statusText,
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (relaySyncState.lastError != null) scheme.error else scheme.onSurfaceVariant,
+                            color = if (relaySyncState.lastError != null) hero.danger else hero.foregroundMuted,
                         )
                     }
                 }
-                Switch(
+                HeroSwitch(
                     checked = relaySyncState.enabled,
                     onCheckedChange = onToggleRelaySync,
                 )
             }
 
             Text(
-                text = "Если друг доотметит блюда дома через пару дней, зашифрованная дельта улетит через открытые релеи и сама прилетит остальным без серверов и аккаунтов.",
+                text = "Отложенные отметки и новые чеки улетают через открытые релеи и подтягиваются у друзей, даже если они были офлайн.",
                 style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
+                color = hero.foregroundMuted,
             )
 
             Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = scheme.surfaceContainer,
+                shape = RoundedCornerShape(HeroRadius.Small),
+                color = hero.content2,
+                border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = scheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = hero.success, modifier = Modifier.size(15.dp))
                     Text(
                         text = "Сквозное шифрование AES-256-GCM ключом комнаты",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onSurface,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = hero.foreground,
                     )
                 }
             }
 
-            Button(
+            HeroButton(
                 onClick = onSyncNow,
                 enabled = relaySyncState.enabled && !relaySyncState.syncing,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = CircleShape,
+                loading = relaySyncState.syncing,
+                color = HeroColor.PRIMARY,
+                variant = HeroButtonVariant.FLAT,
+                height = 44.dp,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                if (relaySyncState.syncing) {
-                    CircularProgressIndicator(
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp),
-                        color = scheme.onPrimary,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Синхронизируем…")
-                } else {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Синхронизировать сейчас")
-                }
+                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = if (relaySyncState.syncing) "Синхронизируем…" else "Синхронизировать сейчас",
+                    style = MaterialTheme.typography.labelLarge,
+                )
             }
         }
     }
 
-    // Карточка локального Wi-Fi (Syncthing Local Discovery via mDNS)
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = scheme.surfaceContainerLow,
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+    // 3. Локальный Wi-Fi (mDNS)
+    HeroCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -591,15 +547,16 @@ private fun AutoSyncTabContent(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(if (lanSyncState.running) scheme.secondaryContainer else scheme.surfaceContainerHigh),
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (lanSyncState.running) hero.secondaryFlat else hero.content2),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Wifi,
                             contentDescription = null,
-                            tint = if (lanSyncState.running) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                            tint = if (lanSyncState.running) hero.secondary else hero.foregroundMuted,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                     Column {
@@ -607,7 +564,7 @@ private fun AutoSyncTabContent(
                             text = "Локальный Wi-Fi (mDNS)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
+                            color = hero.foreground,
                         )
                         val lanStatus = when {
                             !lanSyncState.enabled -> "Выключено"
@@ -618,52 +575,37 @@ private fun AutoSyncTabContent(
                         Text(
                             text = lanStatus,
                             style = MaterialTheme.typography.bodySmall,
-                            color = scheme.onSurfaceVariant,
+                            color = hero.foregroundMuted,
                         )
                     }
                 }
-                Switch(
+                HeroSwitch(
                     checked = lanSyncState.enabled,
                     onCheckedChange = onToggleLanSync,
+                    color = HeroColor.SECONDARY,
                 )
             }
 
-            Text(
-                text = "Как Local Discovery в Syncthing: когда вы с друзьями в одном Wi-Fi, телефоны сами находят друг друга и обмениваются чеками напрямую без интернета.",
-                style = MaterialTheme.typography.bodySmall,
-                color = scheme.onSurfaceVariant,
-            )
-
             if (lanSyncState.peers.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    lanSyncState.peers.forEachIndexed { idx, peer ->
-                        Surface(
-                            shape = expressiveListItemShape(idx, lanSyncState.peers.size),
-                            color = scheme.surfaceContainerLow,
+                HorizontalDivider(color = hero.divider)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    lanSyncState.peers.forEach { peer ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    MemberAvatar(peer.displayName, "#27AE8B", size = 32.dp)
-                                    Column {
-                                        Text(peer.displayName, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                                        Text(peer.host, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                                    }
+                                MemberAvatar(peer.displayName, "#17C964", size = 32.dp)
+                                Column {
+                                    Text(peer.displayName, style = MaterialTheme.typography.titleSmall, color = hero.foreground)
+                                    Text(peer.host, style = MaterialTheme.typography.bodySmall, color = hero.foregroundMuted)
                                 }
-                                Text(
-                                    text = "В сети",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.primary,
-                                )
                             }
+                            HeroChip(text = "В сети", color = HeroColor.SUCCESS, variant = HeroChipVariant.DOT)
                         }
                     }
                 }
@@ -673,7 +615,7 @@ private fun AutoSyncTabContent(
 }
 
 @Composable
-private fun NearbyTabContent(
+private fun HeroNearbyTab(
     myDisplayName: String,
     role: SyncSheetRole,
     nearbyState: NearbyRoomState,
@@ -684,31 +626,18 @@ private fun NearbyTabContent(
     onStopNearby: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val roles = listOf(
-        SyncSheetRole.HOST to "Раздать (хост)",
-        SyncSheetRole.GUEST to "Подключиться",
+    val hero = HeroTheme.colors
+    HeroTabs(
+        tabs = listOf("Раздать (хост)", "Подключиться"),
+        selectedIndex = if (role == SyncSheetRole.HOST) 0 else 1,
+        onSelect = { onSelectRole(if (it == 0) SyncSheetRole.HOST else SyncSheetRole.GUEST) },
     )
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        roles.forEachIndexed { idx, (r, label) ->
-            SegmentedButton(
-                selected = role == r,
-                onClick = { onSelectRole(r) },
-                shape = SegmentedButtonDefaults.itemShape(idx, roles.size),
-                label = { Text(label, maxLines = 1) },
-            )
-        }
-    }
 
     if (role == SyncSheetRole.HOST) {
         val isHosting = nearbyState.mode == NearbyMode.HOSTING
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = scheme.surfaceContainerHigh,
-        ) {
+        HeroCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp)) {
             Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -717,98 +646,65 @@ private fun NearbyTabContent(
                     text = if (isHosting) "Комната открыта" else "Пригласить друзей за столом",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
+                    color = hero.foreground,
                 )
                 Text(
                     text = if (isHosting) {
                         "Телефон $myDisplayName передаёт ключ комнаты и синхронизирует чеки без интернета."
                     } else {
-                        "Подключите нового друга один раз через Bluetooth и Wi-Fi Direct, а дальше все чеки будут синкаться автоматически."
+                        "Подключите нового друга один раз через Bluetooth и Wi-Fi Direct, а дальше все чеки будут синкаться сами."
                     },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hero.foregroundMuted,
                     textAlign = TextAlign.Center,
                 )
             }
         }
 
         if (nearbyState.connectedPeers.isNotEmpty()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = scheme.surfaceContainerHigh,
-            ) {
-                Column {
-                    nearbyState.connectedPeers.forEachIndexed { idx, peer ->
+            HeroCard(contentPadding = PaddingValues(0.dp)) {
+                nearbyState.connectedPeers.forEachIndexed { idx, peer ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                MemberAvatar(peer.displayName, "#5E6AD2", size = 34.dp)
-                                Column {
-                                    Text(peer.displayName, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                                    Text(
-                                        text = if (peer.syncedEventsCount > 0) {
-                                            "Синхронизировано событий: ${peer.syncedEventsCount}"
-                                        } else {
-                                            "Подключён за столом"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = scheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = scheme.primaryContainer,
-                            ) {
+                            MemberAvatar(peer.displayName, "#006FEE", size = 34.dp)
+                            Column {
+                                Text(peer.displayName, style = MaterialTheme.typography.titleSmall, color = hero.foreground)
                                 Text(
-                                    text = "В комнате",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    text = if (peer.syncedEventsCount > 0) "Событий: ${peer.syncedEventsCount}" else "За столом",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = hero.foregroundMuted,
                                 )
                             }
                         }
-                        if (idx < nearbyState.connectedPeers.lastIndex) {
-                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                        }
+                        HeroChip(text = "В комнате", color = HeroColor.SUCCESS, variant = HeroChipVariant.FLAT)
+                    }
+                    if (idx < nearbyState.connectedPeers.lastIndex) {
+                        HorizontalDivider(color = hero.divider)
                     }
                 }
             }
         }
 
-        if (isHosting) {
-            FilledTonalButton(
-                onClick = onStopNearby,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = scheme.errorContainer,
-                    contentColor = scheme.onErrorContainer,
-                ),
-            ) {
-                Text("Закрыть комнату")
-            }
-        } else {
-            Button(
-                onClick = onStartHost,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = CircleShape,
-            ) {
-                Text("Открыть комнату рядом")
-            }
+        HeroButton(
+            onClick = if (isHosting) onStopNearby else onStartHost,
+            color = if (isHosting) HeroColor.DANGER else HeroColor.PRIMARY,
+            variant = if (isHosting) HeroButtonVariant.FLAT else HeroButtonVariant.SHADOW,
+            height = 48.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = if (isHosting) "Закрыть комнату" else "Открыть комнату рядом",
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     } else {
         val isSearching = nearbyState.mode == NearbyMode.DISCOVERING
@@ -816,13 +712,9 @@ private fun NearbyTabContent(
         val isConnected = nearbyState.mode == NearbyMode.CONNECTED_AS_GUEST
         val hostPeer = nearbyState.connectedPeers.firstOrNull()
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = if (isConnected) scheme.primaryContainer.copy(alpha = 0.45f) else scheme.surfaceContainerHigh,
-        ) {
+        HeroCard(contentPadding = PaddingValues(horizontal = 18.dp, vertical = 22.dp)) {
             Column(
-                modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -839,107 +731,83 @@ private fun NearbyTabContent(
                     },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
+                    color = hero.foreground,
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     text = when {
                         isConnected -> "Ключ комнаты получен, чеки и отметки синхронизируются автоматически."
                         isSearching -> "Попросите друга открыть вкладку «Раздать» на его телефоне."
-                        else -> "Интернет не нужен: подключитесь к другу за столом один раз, дальше синк будет идти сам."
+                        else -> "Интернет не нужен: подключитесь к другу за столом по Bluetooth и Wi-Fi Direct."
                     },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = hero.foregroundMuted,
                     textAlign = TextAlign.Center,
                 )
             }
         }
 
         if (isConnected) {
-            Button(
+            HeroButton(
                 onClick = onDismiss,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(50.dp),
-                shape = CircleShape,
-            ) {
-                Text("Перейти к чекам")
-            }
+                color = HeroColor.PRIMARY,
+                variant = HeroButtonVariant.SHADOW,
+                height = 48.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Перейти к чекам") }
         }
 
         if (nearbyState.discoveredRooms.isNotEmpty() && !isConnected) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Найденные комнаты",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
+            HeroCard(contentPadding = PaddingValues(0.dp)) {
                 nearbyState.discoveredRooms.forEachIndexed { idx, room ->
-                    Surface(
-                        shape = expressiveListItemShape(idx, nearbyState.discoveredRooms.size),
-                        color = scheme.surfaceContainerHigh,
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                MemberAvatar(room.hostName, "#E67E35", size = 36.dp)
-                                Column {
-                                    Text(room.groupName, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                                    Text("Хост: ${room.hostName}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-                                }
-                            }
-                            Button(
-                                onClick = { onConnectRoom(room.endpointId) },
-                                enabled = !isConnecting,
-                                shape = CircleShape,
-                            ) {
-                                if (isConnecting) {
-                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                                } else {
-                                    Text("Войти")
-                                }
+                            MemberAvatar(room.hostName, "#F5A524", size = 36.dp)
+                            Column {
+                                Text(room.groupName, style = MaterialTheme.typography.titleSmall, color = hero.foreground)
+                                Text("Хост: ${room.hostName}", style = MaterialTheme.typography.bodySmall, color = hero.foregroundMuted)
                             }
                         }
+                        HeroButton(
+                            onClick = { onConnectRoom(room.endpointId) },
+                            loading = isConnecting,
+                            height = 36.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                        ) { Text("Войти") }
+                    }
+                    if (idx < nearbyState.discoveredRooms.lastIndex) {
+                        HorizontalDivider(color = hero.divider)
                     }
                 }
             }
         }
 
         val active = isSearching || isConnecting || isConnected
-        if (active) {
-            FilledTonalButton(
-                onClick = onStopNearby,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = CircleShape,
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = scheme.errorContainer,
-                    contentColor = scheme.onErrorContainer,
-                ),
-            ) {
-                Text(if (isConnected) "Выйти из комнаты" else "Остановить поиск")
-            }
-        } else {
-            Button(
-                onClick = onStartDiscover,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = CircleShape,
-            ) {
-                Text("Искать комнату рядом")
-            }
+        HeroButton(
+            onClick = if (active) onStopNearby else onStartDiscover,
+            color = if (active) HeroColor.DANGER else HeroColor.PRIMARY,
+            variant = if (active) HeroButtonVariant.FLAT else HeroButtonVariant.SHADOW,
+            height = 48.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = when {
+                    isConnected -> "Выйти из комнаты"
+                    isSearching || isConnecting -> "Остановить поиск"
+                    else -> "Искать комнату рядом"
+                },
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 
@@ -947,70 +815,65 @@ private fun NearbyTabContent(
         Text(
             text = nearbyState.errorMessage,
             style = MaterialTheme.typography.bodySmall,
-            color = scheme.error,
+            color = hero.danger,
         )
     }
 }
 
 @Composable
-private fun FileTabContent(
+private fun HeroFileTab(
     onExportFile: () -> Unit,
     onImportFileRequested: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Text(
-        text = "Резервный способ для тех, кто далеко: отправьте зашифрованный файл комнаты в Telegram, Quick Share или любой мессенджер. После импорта у друга включится авто-синк.",
-        style = MaterialTheme.typography.bodyMedium,
-        color = scheme.onSurfaceVariant,
-    )
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = scheme.surfaceContainerHigh,
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(scheme.primaryContainer),
-                contentAlignment = Alignment.Center,
+    val hero = HeroTheme.colors
+    HeroCard(contentPadding = PaddingValues(16.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Rounded.Description, contentDescription = null, tint = scheme.onPrimaryContainer)
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(hero.primaryFlat),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Description, contentDescription = null, tint = hero.primary)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Резервный файл .razdeli", style = MaterialTheme.typography.titleMedium, color = hero.foreground)
+                    Text(
+                        text = "Полная зашифрованная копия комнаты и всех чеков для отправки в мессенджер",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.foregroundMuted,
+                    )
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Файл комнаты .razdeli", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                Text("Содержит ключ комнаты и всю историю чеков", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+
+            HeroButton(
+                onClick = onExportFile,
+                color = HeroColor.PRIMARY,
+                variant = HeroButtonVariant.SHADOW,
+                height = 46.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Отправить файл .razdeli")
+            }
+
+            HeroButton(
+                onClick = onImportFileRequested,
+                color = HeroColor.DEFAULT,
+                variant = HeroButtonVariant.FLAT,
+                height = 44.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(17.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Открыть полученный .razdeli")
             }
         }
-    }
-
-    Button(
-        onClick = onExportFile,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(50.dp),
-        shape = CircleShape,
-    ) {
-        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Отправить файл .razdeli")
-    }
-
-    FilledTonalButton(
-        onClick = onImportFileRequested,
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(48.dp),
-        shape = CircleShape,
-    ) {
-        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Открыть полученный .razdeli")
     }
 }
