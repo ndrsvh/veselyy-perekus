@@ -20,16 +20,23 @@ import com.razdeli.app.ocr.ReceiptScanCoordinator
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.toArgb
+import android.graphics.drawable.ColorDrawable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -124,6 +131,10 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalAvatarPhotoStore provides avatarStore) {
                 RazdeliTheme(darkTheme = isDark, dynamicColor = settings.dynamicColor) {
+                    val surfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
+                    LaunchedEffect(surfaceArgb) {
+                        window.setBackgroundDrawable(ColorDrawable(surfaceArgb))
+                    }
                     RazdeliRoot(viewModel = viewModel)
                 }
             }
@@ -160,6 +171,10 @@ class MainActivity : ComponentActivity() {
             else -> null
         }
         if (uri != null) {
+            if (uri.scheme.equals("perekus", ignoreCase = true)) {
+                viewModel.joinRoomByInviteCode(uri.toString())
+                return
+            }
             val mime = intent.type.orEmpty()
             if (mime.startsWith("image/")) {
                 viewModel.openSharedReceiptImage(uri)
@@ -239,20 +254,30 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
         viewModel.navigateTo(AppScreen.Home, back = true)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
                 val springSpec = spring<IntOffset>(
-                    dampingRatio = 0.88f,
+                    dampingRatio = 0.90f,
                     stiffness = Spring.StiffnessMediumLow,
                 )
                 if (isBack) {
-                    (slideInHorizontally(springSpec) { -it / 4 } + fadeIn()) togetherWith
-                        (slideOutHorizontally(springSpec) { it } + fadeOut())
+                    (slideInHorizontally(springSpec) { -it / 5 } +
+                        scaleIn(initialScale = 0.97f, animationSpec = tween(220)) +
+                        fadeIn(animationSpec = tween(180))) togetherWith
+                        (slideOutHorizontally(springSpec) { it / 3 } +
+                            fadeOut(animationSpec = tween(160)))
                 } else {
-                    (slideInHorizontally(springSpec) { it } + fadeIn()) togetherWith
-                        (slideOutHorizontally(springSpec) { -it / 4 } + fadeOut())
+                    (slideInHorizontally(springSpec) { it / 3 } +
+                        fadeIn(animationSpec = tween(200))) togetherWith
+                        (slideOutHorizontally(springSpec) { -it / 5 } +
+                            scaleOut(targetScale = 0.97f, animationSpec = tween(220)) +
+                            fadeOut(animationSpec = tween(180)))
                 }
             },
             label = "screenTransition",
@@ -422,10 +447,14 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
 
     val currentSheet = syncSheet
     if (currentSheet != null) {
+        val inviteLink = remember(groupState?.groupId, groupState?.name) {
+            viewModel.buildActiveRoomInviteLink()
+        }
         SyncBottomSheet(
             sheetState = currentSheet,
             groupName = groupState?.name.orEmpty(),
             myDisplayName = profile?.displayName ?: "вы",
+            inviteLink = inviteLink,
             nearbyState = nearbyState,
             relaySyncState = relaySyncState,
             lanSyncState = lanSyncState,
@@ -439,6 +468,8 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
             onToggleRelaySync = { enabled -> viewModel.setRelaySyncEnabled(context, enabled) },
             onToggleLanSync = viewModel::setLanSyncEnabled,
             onSyncNow = { viewModel.syncNow(forceFullPull = true) },
+            onJoinByInviteCode = { code -> viewModel.joinRoomByInviteCode(code) },
+            onShowToast = viewModel::showToast,
             onExportFile = {
                 viewModel.exportActiveGroupBytes()?.let { (name, bytes) ->
                     RazdeliFileShare.shareBundleFile(context, name, bytes)

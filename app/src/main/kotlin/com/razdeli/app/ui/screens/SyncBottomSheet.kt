@@ -1,8 +1,16 @@
 package com.razdeli.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,9 +31,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.QrCode2
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Wifi
@@ -39,6 +51,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -50,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,7 +83,11 @@ import com.razdeli.app.ui.SyncSheetState
 import com.razdeli.app.ui.SyncSheetTab
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.NearbyOrbAnimation
+import com.razdeli.app.ui.components.RoomInviteQrCode
 import com.razdeli.app.ui.components.expressiveListItemShape
+import com.razdeli.app.ui.components.scanQrTextFromImageUri
+import kotlinx.coroutines.launch
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -84,6 +102,7 @@ fun SyncBottomSheet(
     sheetState: SyncSheetState,
     groupName: String,
     myDisplayName: String,
+    inviteLink: String? = null,
     nearbyState: NearbyRoomState,
     relaySyncState: RelaySyncState,
     lanSyncState: LanSyncState,
@@ -97,6 +116,8 @@ fun SyncBottomSheet(
     onToggleRelaySync: (Boolean) -> Unit,
     onToggleLanSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
+    onJoinByInviteCode: (String) -> Boolean = { false },
+    onShowToast: (String) -> Unit = {},
     onExportFile: () -> Unit,
     onImportFileRequested: () -> Unit,
 ) {
@@ -183,11 +204,15 @@ fun SyncBottomSheet(
             when (sheetState.tab) {
                 SyncSheetTab.AUTO -> {
                     AutoSyncTabContent(
+                        groupName = groupName,
+                        inviteLink = inviteLink,
                         relaySyncState = relaySyncState,
                         lanSyncState = lanSyncState,
                         onToggleRelaySync = onToggleRelaySync,
                         onToggleLanSync = onToggleLanSync,
                         onSyncNow = onSyncNow,
+                        onJoinByInviteCode = onJoinByInviteCode,
+                        onShowToast = onShowToast,
                     )
                 }
 
@@ -220,13 +245,210 @@ fun SyncBottomSheet(
 
 @Composable
 private fun AutoSyncTabContent(
+    groupName: String,
+    inviteLink: String?,
     relaySyncState: RelaySyncState,
     lanSyncState: LanSyncState,
     onToggleRelaySync: (Boolean) -> Unit,
     onToggleLanSync: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
+    onJoinByInviteCode: (String) -> Boolean,
+    onShowToast: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var showQr by remember { mutableStateOf(false) }
+    var joinInput by remember { mutableStateOf("") }
+    var qrCaptureUri by remember { mutableStateOf<Uri?>(null) }
+
+    val qrCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { ok ->
+        val uri = qrCaptureUri
+        if (ok && uri != null) {
+            scope.launch {
+                val scanned = scanQrTextFromImageUri(context, uri)
+                if (scanned != null) {
+                    onJoinByInviteCode(scanned)
+                } else {
+                    onShowToast("QR-код не найден на снимке")
+                }
+            }
+        }
+    }
+    val qrGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val scanned = scanQrTextFromImageUri(context, uri)
+                if (scanned != null) {
+                    onJoinByInviteCode(scanned)
+                } else {
+                    onShowToast("QR-код не найден на картинке")
+                }
+            }
+        }
+    }
+
+    // Карточка удалённого приглашения и входа по коду / ссылке / QR
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Удалённый вход по коду или QR",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = "Без файлов и Bluetooth — работает из любого города",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (inviteLink != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            val shareText = "Присоединяйся к комнате «${groupName.ifBlank { "Весёлый перекус" }}»:\n$inviteLink"
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Пригласить в комнату"))
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Ссылка", maxLines = 1)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("Приглашение", inviteLink))
+                            onShowToast("Код приглашения скопирован")
+                        },
+                        shape = CircleShape,
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Скопировать", modifier = Modifier.size(17.dp))
+                    }
+                    FilledTonalButton(
+                        onClick = { showQr = !showQr },
+                        shape = CircleShape,
+                        modifier = Modifier.height(44.dp),
+                    ) {
+                        Icon(Icons.Rounded.QrCode2, contentDescription = "Показать QR", modifier = Modifier.size(19.dp))
+                    }
+                }
+
+                AnimatedVisibility(visible = showQr) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        RoomInviteQrCode(content = inviteLink, size = 188.dp)
+                        Text(
+                            text = "Покажите этот QR другу — чеки загрузятся сами",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+            OutlinedTextField(
+                value = joinInput,
+                onValueChange = { joinInput = it },
+                placeholder = { Text("Вставьте код или ссылку perekus://…") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = {
+                        if (onJoinByInviteCode(joinInput)) {
+                            joinInput = ""
+                        }
+                    },
+                    enabled = joinInput.isNotBlank(),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                ) {
+                    Text("Войти по коду")
+                }
+                FilledTonalButton(
+                    onClick = {
+                        runCatching {
+                            val dir = File(context.cacheDir, "qr_scans").apply { mkdirs() }
+                            val file = File(dir, "qr_${System.currentTimeMillis()}.jpg")
+                            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                            qrCaptureUri = uri
+                            qrCameraLauncher.launch(uri)
+                        }.onFailure {
+                            qrGalleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        }
+                    },
+                    shape = CircleShape,
+                    modifier = Modifier.height(44.dp),
+                ) {
+                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("QR")
+                }
+            }
+        }
+    }
 
     // Карточка E2EE-релеев (асинхронный децентрализованный синк через интернет)
     Surface(

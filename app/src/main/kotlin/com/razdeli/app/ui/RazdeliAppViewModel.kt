@@ -29,6 +29,7 @@ import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.ReceiptAdjustmentData
 import com.razdeli.domain.crdt.ReceiptItemData
 import com.razdeli.domain.money.MoneyMath
+import com.razdeli.domain.sync.RoomInviteCodec
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -264,7 +265,7 @@ class RazdeliAppViewModel(
     fun joinFriendRoomFromOnboarding(displayName: String, colorHex: String) {
         val cleanName = displayName.trim().ifEmpty { "Участник" }
         repository.createOrUpdateProfile(cleanName, colorHex)
-        openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST)
+        openSyncSheet(SyncSheetTab.AUTO, SyncSheetRole.GUEST)
     }
 
     fun navigateTo(target: AppScreen, back: Boolean = false) {
@@ -442,6 +443,45 @@ class RazdeliAppViewModel(
         val group = activeGroupState.value ?: return null
         val bytes = repository.exportShareFileBytes(group.groupId)
         return (group.name.ifEmpty { "razdeli" }) to bytes
+    }
+
+    /** Формирует короткую ссылку-приглашение `perekus://join?d=...` и гарантирует выгрузку истории в E2EE-релеи. */
+    fun buildActiveRoomInviteLink(): String? {
+        val group = activeGroupState.value ?: return null
+        val key = repository.getGroupKey(group.groupId) ?: return null
+        if (preferences.settings.value.relaySyncEnabled) {
+            relaySync.triggerSyncAsync()
+        }
+        return RoomInviteCodec.encodeLink(group.groupId, key, group.name.ifEmpty { "Весёлый перекус" })
+    }
+
+    /** Вход в комнату удалённо по коду, ссылке `perekus://join?d=...` или QR-коду с автозагрузкой чеков. */
+    fun joinRoomByInviteCode(rawInput: String): Boolean {
+        val decoded = RoomInviteCodec.decode(rawInput)
+        if (decoded == null) {
+            showToast("Код приглашения не распознан")
+            return false
+        }
+        if (repository.profile.value == null) {
+            repository.createOrUpdateProfile("Участник", "#2962FF")
+        }
+        repository.registerJoinedGroup(decoded.groupId, decoded.groupKey)
+        repository.selectGroup(decoded.groupId)
+        if (_screen.value is AppScreen.Onboarding) {
+            navigateTo(AppScreen.Home, back = false)
+        }
+        closeSyncSheet()
+        showToast("Вошли в «${decoded.groupName}», загружаем чеки…")
+        lanSync.syncWithAllKnownPeersNow()
+        viewModelScope.launch {
+            val outcome = relaySync.syncAllNow(forceFullPull = true)
+            if (outcome.importedEvents > 0) {
+                showToast("Комната «${decoded.groupName}» синхронизирована (+${outcome.importedEvents})")
+            } else if (outcome.error != null) {
+                showToast("Комната добавлена, ждём интернет для загрузки чеков")
+            }
+        }
+        return true
     }
 
     fun importShareFileBytes(rawBytes: ByteArray) {

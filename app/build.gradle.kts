@@ -38,6 +38,9 @@ android {
   }
 
   packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
     resources {
       excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -79,6 +82,7 @@ dependencies {
   implementation(libs.mlkit.barcode.scanning)
   implementation(libs.okhttp)
   implementation(libs.androidx.work.runtime.ktx)
+  implementation(libs.zxing.core)
   implementation(libs.onnxruntime.android)
   implementation(libs.litertlm.android)
   // Tooling

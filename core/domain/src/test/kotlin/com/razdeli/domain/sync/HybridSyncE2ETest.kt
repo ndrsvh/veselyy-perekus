@@ -285,6 +285,67 @@ class HybridSyncE2ETest {
         assertEquals(100_000L, transfers.first().amountMinor)
     }
 
+    @Test
+    fun `E2E LIVE Remote Room Invite link lets a brand new device join and pull full history from Nostr relays`() {
+        val groupId = "remote-invite-${UUID.randomUUID()}"
+        val groupKey = AesGcmGroupCipher.generateGroupKey()
+        val relays = listOf("wss://relay.damus.io", "wss://nos.lol", "wss://relay.primal.net")
+        val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
+
+        // Хост создаёт комнату и отправляет историю в релеи
+        val host = SimulatedDevice("host-phone", "Андрей")
+        host.joinGroup(groupId, groupKey)
+        val t0 = System.currentTimeMillis()
+        val hostEvents = listOf(
+            GroupEvent.createUnsigned(groupId, "andrey", Hlc(t0, 0, "andrey"), EventPayload.GroupCreated("Дача на выходные")),
+            GroupEvent.createUnsigned(groupId, "andrey", Hlc(t0 + 1, 0, "andrey"), EventPayload.MemberUpserted("andrey", "Андрей", "#2962FF")),
+            GroupEvent.createUnsigned(
+                groupId,
+                "andrey",
+                Hlc(t0 + 2, 0, "andrey"),
+                EventPayload.ReceiptUpserted(
+                    receiptId = "r-shashlik",
+                    paidByMemberId = "andrey",
+                    merchantName = "Мясная лавка",
+                    purchasedAtMs = t0,
+                    items = listOf(ReceiptItemData("meat", "Шашлык 3 кг", 1000, 240_000)),
+                ),
+            ),
+        )
+        hostEvents.forEach(host::appendLocal)
+
+        val nostrEv = NostrSyncProtocol.createSignedSyncEvent(
+            groupKey = groupKey,
+            bundleBytes = SyncBundleCodec.encode(groupId, hostEvents, groupKey),
+        )
+        assertTrue(publishToRelays(http, relays, nostrEv) >= 2)
+
+        // Хост копирует короткую ссылку-приглашение и кидает в Telegram вместе с обычным текстом
+        val inviteLink = RoomInviteCodec.encodeLink(groupId, groupKey, "Дача на выходные")
+        val chatMessage = "Привет! Заходи в нашу комнату «Весёлого перекуса»: $inviteLink — отметь свой шашлык!"
+
+        // Новый друг в другом городе вставляет сообщение -> декодирует приглашение -> тянет историю с релеев
+        val decoded = RoomInviteCodec.decode(chatMessage)
+        assertTrue(decoded != null)
+        assertEquals(groupId, decoded!!.groupId)
+        assertEquals("Дача на выходные", decoded.groupName)
+
+        val remoteFriend = SimulatedDevice("friend-phone", "Катя")
+        remoteFriend.joinGroup(decoded.groupId, decoded.groupKey)
+
+        val channelTag = NostrSyncProtocol.deriveChannelTag(decoded.groupKey)
+        val pulled = pullFromRelays(http, relays, channelTag)
+        for (ev in pulled) {
+            NostrSyncProtocol.extractBundleBytes(ev)?.let { remoteFriend.applyRemoteBundle(it) }
+        }
+
+        val friendState = remoteFriend.state(decoded.groupId)
+        assertEquals("Дача на выходные", friendState.name)
+        assertEquals(1, friendState.receipts.size)
+        assertEquals("Мясная лавка", friendState.receipts["r-shashlik"]?.merchantName)
+        assertEquals(240_000L, friendState.receipts["r-shashlik"]?.totalMinor)
+    }
+
     private fun publishToRelays(http: HttpClient, relays: List<String>, event: NostrEvent): Int {
         val frame = NostrSyncProtocol.buildPublishFrame(event)
         var accepted = 0

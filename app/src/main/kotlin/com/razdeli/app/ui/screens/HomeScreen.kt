@@ -1,9 +1,31 @@
 package com.razdeli.app.ui.screens
 
 import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +46,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -38,7 +61,6 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Sync
@@ -83,7 +105,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -233,11 +258,23 @@ fun HomeScreen(
                 actions = {
                     val syncOnline = nearbyPeersCount > 0 || lanPeersCount > 0 ||
                         (relaySyncState.enabled && relaySyncState.reachableRelays > 0)
+                    val syncPulseTransition = rememberInfiniteTransition(label = "syncPulse")
+                    val syncPulseAlpha by syncPulseTransition.animateFloat(
+                        initialValue = 0.45f,
+                        targetValue = 1.0f,
+                        animationSpec = infiniteRepeatable(
+                            animation = tween(1400, easing = LinearEasing),
+                            repeatMode = RepeatMode.Reverse,
+                        ),
+                        label = "syncDotAlpha",
+                    )
                     Surface(
                         shape = CircleShape,
                         color = if (syncOnline) scheme.primaryContainer else scheme.surfaceContainerLowest,
                         onClick = onOpenSync,
-                        modifier = Modifier.height(38.dp),
+                        modifier = Modifier
+                            .height(38.dp)
+                            .animateContentSize(),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -251,6 +288,15 @@ fun HomeScreen(
                                     modifier = Modifier.size(14.dp),
                                 )
                             } else {
+                                if (syncOnline) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(7.dp)
+                                            .graphicsLayer { alpha = syncPulseAlpha }
+                                            .clip(CircleShape)
+                                            .background(LocalRazdeliColors.current.pos)
+                                    )
+                                }
                                 val syncIcon = when {
                                     nearbyPeersCount > 0 -> Icons.Rounded.WifiTethering
                                     lanPeersCount > 0 -> Icons.Rounded.Wifi
@@ -471,15 +517,28 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.width(4.dp))
 
+                    val scanInteraction = remember { MutableInteractionSource() }
+                    val scanPressed by scanInteraction.collectIsPressedAsState()
+                    val scanScale by animateFloatAsState(
+                        targetValue = if (scanPressed) 0.94f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        label = "scanBtnScale",
+                    )
                     Button(
                         onClick = onQuickScanCamera,
+                        interactionSource = scanInteraction,
                         shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = scheme.primary,
                             contentColor = scheme.onPrimary,
                         ),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
-                        modifier = Modifier.height(48.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .graphicsLayer {
+                                scaleX = scanScale
+                                scaleY = scanScale
+                            },
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhotoCamera,
@@ -816,44 +875,82 @@ private fun TurnHeroCard(
     val heroBgBrush = if (isDark) {
         Brush.linearGradient(
             listOf(
-                scheme.primaryContainer,
-                scheme.secondaryContainer,
+                scheme.surfaceContainerHigh,
+                scheme.surfaceContainerLow,
             )
         )
     } else {
+        // Благородная тёмно-графитовая карта (как Google Wallet / Apple Card) с деликатным акцентом темы
         Brush.linearGradient(
             listOf(
-                scheme.primary,
-                scheme.secondary,
+                Color(0xFF1D202C),
+                Color(0xFF14161F),
             )
         )
     }
-    val heroFg = if (isDark) scheme.onPrimaryContainer else Color.White
-    val heroFgMuted = heroFg.copy(alpha = 0.78f)
-    val heroGlass = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.18f)
+    val heroFg = Color(0xFFF6F7FB)
+    val heroFgMuted = Color(0xFFB4B9C8)
+    val heroGlass = Color.White.copy(alpha = if (isDark) 0.08f else 0.11f)
+    val heroAccentBlob = scheme.primary.copy(alpha = if (isDark) 0.14f else 0.18f)
+    val haptic = LocalHapticFeedback.current
+
+    // Плавное фоновое дыхание и вращение геометрических фигур (только GPU graphicsLayer)
+    val ambientTransition = rememberInfiniteTransition(label = "heroAmbient")
+    val burstRotation by ambientTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 48_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "burstRot",
+    )
+    val cloverBreath by ambientTransition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.07f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 5_200),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "cloverScale",
+    )
+    val animatedHeroBalance by animateFloatAsState(
+        targetValue = suggestedBalance.toFloat(),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "heroBalanceRoll",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(32.dp))
             .background(heroBgBrush)
+            .then(
+                if (isDark) Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.7f), RoundedCornerShape(32.dp))
+                else Modifier
+            )
     ) {
-        // Органические геометрические акценты Android 16 Material 3 Expressive
+        // Деликатные живые геометрические акценты без кислотности
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = 40.dp, y = (-34).dp)
+                .offset(x = 42.dp, y = (-34).dp)
                 .size(182.dp)
+                .graphicsLayer { rotationZ = burstRotation }
                 .clip(burstShape)
-                .background(Color.White.copy(alpha = if (isDark) 0.08f else 0.14f))
+                .background(heroAccentBlob)
         )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .offset(x = (-28).dp, y = 30.dp)
                 .size(124.dp)
+                .graphicsLayer {
+                    scaleX = cloverBreath
+                    scaleY = cloverBreath
+                }
                 .clip(cloverShape)
-                .background(Color.White.copy(alpha = if (isDark) 0.06f else 0.10f))
+                .background(Color.White.copy(alpha = 0.04f))
         )
 
         Column(
@@ -904,64 +1001,77 @@ private fun TurnHeroCard(
                 }
             }
 
-            // Главный фокус: крупная аватарка в ореоле + имя (без тесноты)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Box(
+            // Главный фокус: плавная смена участника при переключении «За столом»
+            AnimatedContent(
+                targetState = suggestedMember,
+                transitionSpec = {
+                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = spring(0.75f, Spring.StiffnessMediumLow))) togetherWith
+                        (fadeOut(tween(140)) + scaleOut(targetScale = 0.96f))
+                },
+                label = "heroMemberSwap",
+            ) { member ->
+                Row(
                     modifier = Modifier
-                        .size(74.dp)
-                        .clip(haloShape)
-                        .background(Color.White.copy(alpha = if (isDark) 0.14f else 0.24f)),
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    MemberAvatar(
-                        name = suggestedMember.displayName,
-                        colorHex = suggestedMember.avatarColorHex,
-                        size = 62.dp,
-                        memberId = suggestedMember.memberId,
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Text(
-                        text = suggestedMember.displayName,
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = heroFg,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = heroFgMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(74.dp)
+                            .clip(haloShape)
+                            .background(Color.White.copy(alpha = if (isDark) 0.12f else 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        MemberAvatar(
+                            name = member.displayName,
+                            colorHex = member.avatarColorHex,
+                            size = 62.dp,
+                            memberId = member.memberId,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(
+                            text = member.displayName,
+                            style = MaterialTheme.typography.displaySmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = heroFg,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = heroFgMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
 
-            // Выделенная скульптурная панель суммы + быстрый переход к расчёту
+            // Выделенная скульптурная панель суммы с плавно перетекающим счётчиком
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 18.dp),
                 shape = RoundedCornerShape(22.dp),
-                color = if (isDark) scheme.surface.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.96f),
+                color = if (isDark) scheme.surface.copy(alpha = 0.56f) else Color.White.copy(alpha = 0.96f),
                 onClick = onOpenSettle,
             ) {
-                val amountColor = when {
-                    suggestedBalance < 0L -> colors.neg
-                    suggestedBalance > 0L -> colors.pos
-                    else -> scheme.onSurface
-                }
+                val amountColor by animateColorAsState(
+                    targetValue = when {
+                        suggestedBalance < 0L -> colors.neg
+                        suggestedBalance > 0L -> colors.pos
+                        else -> scheme.onSurface
+                    },
+                    animationSpec = tween(250),
+                    label = "heroAmountColor",
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -976,7 +1086,7 @@ private fun TurnHeroCard(
                             color = scheme.onSurfaceVariant,
                         )
                         FormattedMoneyText(
-                            minor = suggestedBalance,
+                            minor = animatedHeroBalance.toLong(),
                             withSign = true,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -1019,21 +1129,44 @@ private fun TurnHeroCard(
             ) {
                 members.forEach { member ->
                     val on = member.memberId in presentMemberIds
-                    Surface(
-                        shape = CircleShape,
-                        color = if (on) {
+                    val chipBg by animateColorAsState(
+                        targetValue = if (on) {
                             if (isDark) scheme.primary else Color.White
                         } else {
                             heroGlass
                         },
-                        onClick = { onTogglePresence(member.memberId) },
+                        animationSpec = tween(200),
+                        label = "chipBg",
+                    )
+                    val chipFg by animateColorAsState(
+                        targetValue = if (on) {
+                            if (isDark) scheme.onPrimary else Color(0xFF141824)
+                        } else {
+                            heroFgMuted
+                        },
+                        animationSpec = tween(200),
+                        label = "chipFg",
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = chipBg,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onTogglePresence(member.memberId)
+                        },
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            modifier = Modifier
+                                .animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium))
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (on) {
+                            AnimatedVisibility(
+                                visible = on,
+                                enter = scaleIn(spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)) + expandHorizontally(),
+                                exit = scaleOut() + shrinkHorizontally(),
+                            ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
@@ -1045,11 +1178,7 @@ private fun TurnHeroCard(
                                 text = member.displayName,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (on) {
-                                    if (isDark) scheme.onPrimary else Color(0xFF141824)
-                                } else {
-                                    heroFgMuted
-                                },
+                                color = chipFg,
                             )
                         }
                     }
@@ -1089,7 +1218,7 @@ private fun BentoQuickStatsRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.ReceiptLong,
+                        imageVector = Icons.AutoMirrored.Rounded.ReceiptLong,
                         contentDescription = null,
                         tint = scheme.onPrimaryContainer,
                         modifier = Modifier.size(19.dp),
@@ -1253,6 +1382,11 @@ private fun BalancesCardSection(
                     else -> scheme.surfaceContainer
                 }
                 val barFraction = (abs(bal).toFloat() / maxAbsBalance.toFloat()).coerceIn(0f, 1f)
+                val animatedBar by animateFloatAsState(
+                    targetValue = if (bal == 0L) 0f else barFraction,
+                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    label = "memberBar_${member.memberId}",
+                )
 
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -1310,7 +1444,7 @@ private fun BalancesCardSection(
                                     }
                                 }
                                 LinearProgressIndicator(
-                                    progress = { if (bal == 0L) 0f else barFraction },
+                                    progress = { animatedBar },
                                     color = balColor,
                                     trackColor = scheme.surfaceContainerHigh,
                                     strokeCap = StrokeCap.Round,
