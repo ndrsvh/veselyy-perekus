@@ -95,6 +95,41 @@ class ReceiptParserTest {
     }
 
     @Test
+    fun `parses real Rostic's OCR output with inline NDS, equals signs, and wrapped line to exact kopeck`() {
+        val lines = listOf(
+            "ООО \"ИНТЕРНЭШНЛ РЕСТОРАНТ БРЭНДС\"",
+            "Ресторан Европа Сити ВГГ",
+            "Звони 8 800 700 66 07",
+            "Заказ В ЗАЛЕ номер: 903999",
+            "* КАССОВЫЙ ЧЕК * ПРИХОД",
+            "3 шт ОРИГ Стрипсы кур фил HAC 10% .98 =283.96",
+            "Станд Картофель фри HAC 91.02 =182.04",
+            "0.5 Эвервесс Кола без сахара C 1*147.00 -147.00",
+            "Соус Чесночный 59.00 =59.00",
+            "3 шт Куриные крылышки HDC 10 ×148. 148.58",
+            "Станд Картофель фри HAC 222 1482 84 =84.42",
+            "0.5 Эвервесс Кола 22 00=147 00",
+            "Соус Сырный 2* 59.00 =118",
+            "Шефролл Джуниор СЛ AC 33 1*135.00 =135.00",
+            "HAC 16 163",
+            "Черный чай Липтон со вкусом",
+            "лимона 0,5 л",
+            "ИТОГ 1468.00",
+            "СУММА НДС 10% 39.32",
+            "БЕЗНАЛИЧНЫЙ 1468.00",
+        )
+        val qr = FnsQrParser.parse("t=20261214T1757&s=1468.00&fn=7380440903638122&i=54922&fp=3021784790&n=1")
+        val parsed = HeuristicReceiptParser.parseLines(lines, qr)
+
+        assertEquals("Ресторан Европа Сити ВГГ", parsed.merchantName)
+        assertEquals(10, parsed.items.size)
+        assertEquals(146_800L, parsed.computedTotalMinor)
+        assertEquals(0L, parsed.discrepancyMinor)
+        assertEquals("Черный чай Липтон со вкусом лимона 0,5 л", parsed.items.last().name)
+        assertEquals(16_300L, parsed.items.last().totalMinor)
+    }
+
+    @Test
     fun `detects discrepancy when OCR misses a line compared to FNS QR`() {
         val lines = listOf(
             "Хинкальная",

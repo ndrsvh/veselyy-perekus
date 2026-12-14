@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -103,7 +104,9 @@ fun HomeScreen(
     presentMemberIds: Set<String>,
     isDarkTheme: Boolean,
     nearbyPeersCount: Int,
+    localAiReady: Boolean,
     onToggleTheme: () -> Unit,
+    onOpenAiSheet: () -> Unit,
     onTogglePresence: (String) -> Unit,
     onSelectGroup: (String) -> Unit,
     onCreateGroup: (String) -> Unit,
@@ -235,8 +238,10 @@ fun HomeScreen(
             groupName = state.name.ifEmpty { "Razdeli" },
             isDarkTheme = isDarkTheme,
             nearbyPeersCount = nearbyPeersCount,
+            localAiReady = localAiReady,
             onOpenGroups = { showGroupsSheet = true },
             onToggleTheme = onToggleTheme,
+            onOpenAiSheet = onOpenAiSheet,
             onOpenSync = onOpenSync,
         )
 
@@ -608,8 +613,10 @@ private fun HomeTopBar(
     groupName: String,
     isDarkTheme: Boolean,
     nearbyPeersCount: Int,
+    localAiReady: Boolean,
     onOpenGroups: () -> Unit,
     onToggleTheme: () -> Unit,
+    onOpenAiSheet: () -> Unit,
     onOpenSync: () -> Unit,
 ) {
     val colors = LocalRazdeliColors.current
@@ -664,6 +671,27 @@ private fun HomeTopBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (localAiReady) colors.accentSoft else colors.surface2)
+                        .glassBorder(
+                            CircleShape,
+                            width = 0.5.dp,
+                            accentGlow = if (localAiReady) colors.accent else null,
+                        )
+                        .appleClickable(haptic = true, onClick = onOpenAiSheet),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = "Локальный ИИ",
+                        tint = if (localAiReady) colors.accent else colors.text2,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+
                 Box(
                     modifier = Modifier
                         .size(34.dp)

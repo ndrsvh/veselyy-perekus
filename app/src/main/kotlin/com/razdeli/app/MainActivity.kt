@@ -40,6 +40,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.razdeli.app.data.RazdeliDatabaseHelper
 import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.ocr.LocalModelManager
+import com.razdeli.app.ocr.LocalVlmReceiptEngine
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.RazdeliFileShare
 import com.razdeli.app.ui.AppScreen
@@ -49,6 +51,7 @@ import com.razdeli.app.ui.SyncSheetTab
 import com.razdeli.app.ui.components.DynamicIslandToast
 import com.razdeli.app.ui.screens.AddReceiptScreen
 import com.razdeli.app.ui.screens.HomeScreen
+import com.razdeli.app.ui.screens.LocalAiModelSheet
 import com.razdeli.app.ui.screens.OnboardingScreen
 import com.razdeli.app.ui.screens.ReceiptDetailScreen
 import com.razdeli.app.ui.screens.SettleScreen
@@ -60,8 +63,10 @@ class MainActivity : ComponentActivity() {
     private val databaseHelper by lazy { RazdeliDatabaseHelper(applicationContext) }
     private val repository by lazy { RazdeliRepository(databaseHelper) }
     private val nearbyManager by lazy { NearbyRoomManager(applicationContext, repository) }
+    private val modelManager by lazy { LocalModelManager(applicationContext) }
+    private val vlmEngine by lazy { LocalVlmReceiptEngine(applicationContext) }
     private val viewModel: RazdeliAppViewModel by viewModels {
-        RazdeliAppViewModel.Factory(repository, nearbyManager)
+        RazdeliAppViewModel.Factory(repository, nearbyManager, modelManager, vlmEngine)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,9 +137,19 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val balanceSummary by viewModel.balanceSummary.collectAsState()
     val presentIds by viewModel.presentMemberIds.collectAsState()
     val nearbyState by viewModel.nearbyState.collectAsState()
+    val localModelState by viewModel.localModelState.collectAsState()
+    val showAiSheet by viewModel.showAiSheet.collectAsState()
     val syncSheet by viewModel.syncSheet.collectAsState()
     val toast by viewModel.toast.collectAsState()
     val pendingReceiptImageUri by viewModel.pendingReceiptImageUri.collectAsState()
+
+    val modelFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.modelManager.importLocalModel(uri)
+        }
+    }
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -147,7 +162,13 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
         }
     }
 
-    val scanCoordinator = remember(context) { ReceiptScanCoordinator(context) }
+    val scanCoordinator = remember(context, viewModel) {
+        ReceiptScanCoordinator(
+            context = context,
+            modelManager = viewModel.modelManager,
+            vlmEngine = viewModel.vlmEngine,
+        )
+    }
     var quickCaptureUri by remember { mutableStateOf<Uri?>(null) }
     val quickCameraLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.TakePicture()
@@ -205,7 +226,9 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     presentMemberIds = presentIds,
                     isDarkTheme = isDark,
                     nearbyPeersCount = nearbyState.connectedPeers.size,
+                    localAiReady = localModelState.isReadyAndEnabled,
                     onToggleTheme = viewModel::toggleTheme,
+                    onOpenAiSheet = viewModel::openAiSheet,
                     onTogglePresence = viewModel::togglePresence,
                     onSelectGroup = viewModel::selectGroup,
                     onCreateGroup = viewModel::createNewGroup,
@@ -257,9 +280,12 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                 is AppScreen.AddReceipt -> AddReceiptScreen(
                     myMemberId = profile?.memberId,
                     groupState = groupState,
+                    coordinator = scanCoordinator,
+                    localModelState = localModelState,
                     startManual = current.startManual,
                     initialImageUri = pendingReceiptImageUri,
                     onConsumeInitialImage = viewModel::consumePendingReceiptImage,
+                    onOpenAiSheet = viewModel::openAiSheet,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
                     onSave = viewModel::saveReceipt,
                 )
@@ -304,6 +330,18 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
             onImportFileRequested = {
                 filePicker.launch(arrayOf("application/octet-stream", "*/*"))
             },
+        )
+    }
+
+    if (showAiSheet) {
+        LocalAiModelSheet(
+            modelState = localModelState,
+            onDismiss = viewModel::closeAiSheet,
+            onDownloadDefault = viewModel.modelManager::startDownloadDefaultModel,
+            onCancelDownload = viewModel.modelManager::cancelDownload,
+            onImportFile = { modelFilePicker.launch(arrayOf("application/octet-stream", "*/*")) },
+            onToggleEnabled = viewModel.modelManager::setEnabled,
+            onDeleteModel = viewModel::deleteLocalModel,
         )
     }
 }

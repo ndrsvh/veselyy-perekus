@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.ocr.LocalModelManager
+import com.razdeli.app.ocr.LocalModelUiState
+import com.razdeli.app.ocr.LocalVlmReceiptEngine
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.NearbyRoomState
 import com.razdeli.domain.balance.BalanceSummary
@@ -39,6 +42,8 @@ data class SyncSheetState(
 class RazdeliAppViewModel(
     val repository: RazdeliRepository,
     val nearby: NearbyRoomManager,
+    val modelManager: LocalModelManager,
+    val vlmEngine: LocalVlmReceiptEngine,
 ) : ViewModel() {
 
     val profile: StateFlow<LocalProfile?> = repository.profile
@@ -47,6 +52,26 @@ class RazdeliAppViewModel(
     val presentMemberIds: StateFlow<Set<String>> = repository.presentMemberIds
     val balanceSummary: StateFlow<BalanceSummary?> = repository.activeBalanceSummary
     val nearbyState: StateFlow<NearbyRoomState> = nearby.state
+    val localModelState: StateFlow<LocalModelUiState> = modelManager.state
+
+    private val _showAiSheet = MutableStateFlow(false)
+    val showAiSheet: StateFlow<Boolean> = _showAiSheet.asStateFlow()
+
+    fun openAiSheet() {
+        modelManager.refresh()
+        _showAiSheet.value = true
+    }
+
+    fun closeAiSheet() {
+        _showAiSheet.value = false
+    }
+
+    fun deleteLocalModel() {
+        viewModelScope.launch {
+            modelManager.deleteModel { vlmEngine.close() }
+            showToast("Локальная модель удалена")
+        }
+    }
 
     private val _darkTheme = MutableStateFlow(true)
     val darkTheme: StateFlow<Boolean> = _darkTheme.asStateFlow()
@@ -263,14 +288,17 @@ class RazdeliAppViewModel(
     override fun onCleared() {
         super.onCleared()
         nearby.stop()
+        vlmEngine.close()
     }
 
     class Factory(
         private val repository: RazdeliRepository,
         private val nearby: NearbyRoomManager,
+        private val modelManager: LocalModelManager,
+        private val vlmEngine: LocalVlmReceiptEngine,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            RazdeliAppViewModel(repository, nearby) as T
+            RazdeliAppViewModel(repository, nearby, modelManager, vlmEngine) as T
     }
 }

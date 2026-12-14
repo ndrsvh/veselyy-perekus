@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -59,6 +60,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.razdeli.app.ocr.LocalModelStatus
+import com.razdeli.app.ocr.LocalModelUiState
 import com.razdeli.app.ocr.ReceiptScanCoordinator
 import com.razdeli.app.ui.components.AppleSegmentedControl
 import com.razdeli.app.ui.components.FormattedMoneyText
@@ -85,9 +88,12 @@ private data class DraftLine(
 fun AddReceiptScreen(
     myMemberId: String?,
     groupState: GroupState?,
+    coordinator: ReceiptScanCoordinator,
+    localModelState: LocalModelUiState,
     startManual: Boolean = false,
     initialImageUri: Uri? = null,
     onConsumeInitialImage: () -> Unit = {},
+    onOpenAiSheet: () -> Unit = {},
     onBack: () -> Unit,
     onSave: (
         paidByMemberId: String,
@@ -97,16 +103,17 @@ fun AddReceiptScreen(
     ) -> Unit,
 ) {
     val colors = LocalRazdeliColors.current
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val coordinator = remember(context) { ReceiptScanCoordinator(context) }
 
     val state = groupState ?: return
     val members = state.members.values.toList()
 
     var scanTab by remember(startManual) { mutableStateOf(!startManual) }
     var scanning by remember { mutableStateOf(false) }
+    var scanProgressText by remember { mutableStateOf("Ищем QR-код ФНС и разбираем позиции прямо на устройстве") }
     var scanStatusNote by remember { mutableStateOf<String?>(null) }
+    var usedLocalVlm by remember { mutableStateOf(false) }
+    var lastScannedUri by remember { mutableStateOf<Uri?>(null) }
     var expectedTotalMinor by remember { mutableStateOf<Long?>(null) }
 
     var merchant by remember { mutableStateOf("") }
@@ -130,9 +137,17 @@ fun AddReceiptScreen(
 
     fun processImageUri(uri: Uri) {
         scope.launch {
+            lastScannedUri = uri
+            scanTab = true
             scanning = true
-            val outcome = coordinator.scanImageUri(uri)
+            scanProgressText = "Открываю фото чека…"
+            val outcome = coordinator.scanImageUri(
+                uri = uri,
+                preferVlm = true,
+                onProgress = { msg -> scanProgressText = msg },
+            )
             scanning = false
+            usedLocalVlm = outcome.usedLocalVlm
             scanStatusNote = outcome.statusNote
             expectedTotalMinor = outcome.parsed.expectedTotalMinor
             if (outcome.parsed.merchantName.isNotBlank() && outcome.parsed.merchantName != "Чек") {
@@ -275,9 +290,11 @@ fun AddReceiptScreen(
                         )
                         Text(
                             text = if (scanning) {
-                                "Ищем QR-код ФНС и разбираем позиции прямо на устройстве"
+                                scanProgressText
+                            } else if (localModelState.isReadyAndEnabled) {
+                                "Локальная ${localModelState.modelName} активна: фото чека и QR ФНС разбираются прямо на телефоне без интернета."
                             } else {
-                                "Сфотографируйте бумажный чек, выберите скриншот из галереи или поделитесь картинкой из доставки прямо в Razdeli."
+                                "Сфотографируйте бумажный чек или выберите скриншот. Для чистых названий и сложных чеков можно подключить локальную Gemma 4."
                             },
                             color = colors.text2,
                             fontSize = 13.5.sp,
@@ -327,6 +344,47 @@ fun AddReceiptScreen(
                                 Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = colors.text, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("Выбрать фото или скриншот", color = colors.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(44.dp)
+                                    .clip(RoundedCornerShape(15.dp))
+                                    .background(if (localModelState.isReadyAndEnabled) colors.accentSoft else colors.surface2)
+                                    .border(
+                                        width = 0.7.dp,
+                                        color = if (localModelState.isReadyAndEnabled) colors.accentRing else colors.hairline,
+                                        shape = RoundedCornerShape(15.dp),
+                                    )
+                                    .appleClickable(haptic = true, onClick = onOpenAiSheet)
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = if (localModelState.isReadyAndEnabled) colors.accent else colors.text2,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(7.dp))
+                                val aiPillText = when (localModelState.status) {
+                                    LocalModelStatus.READY -> if (localModelState.enabled) {
+                                        "${localModelState.modelName} подключена (офлайн)"
+                                    } else {
+                                        "${localModelState.modelName} отключена"
+                                    }
+                                    LocalModelStatus.DOWNLOADING -> "Загрузка Gemma 4: ${(localModelState.progress * 100).toInt()}%"
+                                    LocalModelStatus.IMPORTING -> "Импорт модели: ${(localModelState.progress * 100).toInt()}%"
+                                    else -> "Подключить локальную Gemma 4 (2.4 ГБ)"
+                                }
+                                Text(
+                                    text = aiPillText,
+                                    color = if (localModelState.isReadyAndEnabled) colors.accent else colors.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
 
                             Box(
@@ -416,6 +474,42 @@ fun AddReceiptScreen(
                     ) {
                         if (scanStatusNote != null) {
                             Text(scanStatusNote!!, color = colors.text2, fontSize = 12.5.sp)
+                        }
+                        if (!usedLocalVlm && lastScannedUri != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.accentSoft)
+                                    .border(0.6.dp, colors.accentRing, RoundedCornerShape(14.dp))
+                                    .appleClickable(haptic = true) {
+                                        if (localModelState.isReadyAndEnabled) {
+                                            lastScannedUri?.let { processImageUri(it) }
+                                        } else {
+                                            onOpenAiSheet()
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    text = if (localModelState.isReadyAndEnabled) {
+                                        "Перераспознать этот чек через ${localModelState.modelName}"
+                                    } else {
+                                        "Улучшить названия и точность через локальную Gemma 4"
+                                    },
+                                    color = colors.accent,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("Заведение или магазин", color = colors.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium)

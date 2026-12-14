@@ -73,9 +73,11 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.extended)
   implementation(libs.kotlinx.serialization.cbor)
+  implementation(libs.kotlinx.serialization.json)
   implementation(libs.play.services.nearby)
   implementation(libs.mlkit.barcode.scanning)
   implementation(libs.onnxruntime.android)
+  implementation(libs.litertlm.android)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests
