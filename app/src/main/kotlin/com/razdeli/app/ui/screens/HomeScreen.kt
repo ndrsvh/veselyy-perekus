@@ -214,42 +214,33 @@ fun HomeScreen(
             TopAppBar(
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = hero.background,
-                    scrolledContainerColor = hero.content1,
+                    containerColor = Color.Transparent,
+                    scrolledContainerColor = hero.content1.copy(alpha = 0.94f),
                 ),
                 title = {
-                    Surface(
-                        shape = RoundedCornerShape(HeroRadius.Medium),
-                        color = hero.content1,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
-                        onClick = { showGroupsSheet = true },
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { showGroupsSheet = true }
+                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(start = 11.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(hero.primary)
-                            )
-                            Text(
-                                text = state.name.ifEmpty { "Весёлый перекус" },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = hero.foreground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ExpandMore,
-                                contentDescription = "Мои комнаты",
-                                tint = hero.foregroundMuted,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
+                        Text(
+                            text = state.name.ifEmpty { "Весёлый перекус" },
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp,
+                            color = hero.foreground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "Мои комнаты",
+                            tint = hero.foregroundMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 },
                 actions = {
@@ -257,22 +248,22 @@ fun HomeScreen(
                         (relaySyncState.enabled && relaySyncState.reachableRelays > 0)
                     val syncPulseTransition = rememberInfiniteTransition(label = "heroSyncPulse")
                     val syncPulseAlpha by syncPulseTransition.animateFloat(
-                        initialValue = 0.45f,
+                        initialValue = 0.40f,
                         targetValue = 1.0f,
                         animationSpec = infiniteRepeatable(
-                            animation = tween(1400, easing = LinearEasing),
+                            animation = tween(1500, easing = LinearEasing),
                             repeatMode = RepeatMode.Reverse,
                         ),
                         label = "syncDotAlpha",
                     )
 
                     Surface(
-                        shape = RoundedCornerShape(HeroRadius.Medium),
-                        color = if (syncOnline) hero.content1 else hero.content2,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
+                        shape = CircleShape,
+                        color = if (hero.isDark) hero.content1.copy(alpha = 0.85f) else hero.content1,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, hero.dividerStrong),
                         onClick = onOpenSync,
                         modifier = Modifier
-                            .height(36.dp)
+                            .height(34.dp)
                             .animateContentSize(),
                     ) {
                         Row(
@@ -284,69 +275,60 @@ fun HomeScreen(
                                 CircularProgressIndicator(
                                     strokeWidth = 2.dp,
                                     color = hero.primary,
-                                    modifier = Modifier.size(14.dp),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            } else if (syncOnline) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .graphicsLayer { alpha = syncPulseAlpha }
+                                        .clip(CircleShape)
+                                        .background(hero.success)
                                 )
                             } else {
-                                if (syncOnline) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(7.dp)
-                                            .graphicsLayer { alpha = syncPulseAlpha }
-                                            .clip(CircleShape)
-                                            .background(hero.success)
-                                    )
-                                }
-                                val syncIcon = when {
-                                    nearbyPeersCount > 0 -> Icons.Rounded.WifiTethering
-                                    lanPeersCount > 0 -> Icons.Rounded.Wifi
-                                    relaySyncState.enabled && relaySyncState.reachableRelays > 0 -> Icons.Rounded.CloudDone
-                                    else -> Icons.Rounded.Sync
-                                }
                                 Icon(
-                                    imageVector = syncIcon,
+                                    imageVector = Icons.Rounded.Sync,
                                     contentDescription = null,
-                                    tint = if (syncOnline) hero.foreground else hero.foregroundMuted,
-                                    modifier = Modifier.size(16.dp),
+                                    tint = hero.foregroundMuted,
+                                    modifier = Modifier.size(15.dp),
                                 )
                             }
                             val syncLabel = when {
                                 relaySyncState.syncing -> "Синк"
                                 nearbyPeersCount > 0 -> "Рядом ($nearbyPeersCount)"
                                 lanPeersCount > 0 -> "Wi-Fi ($lanPeersCount)"
+                                syncOnline -> "В сети"
                                 else -> "Синк"
                             }
                             Text(
                                 text = syncLabel,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
                                 color = hero.foreground,
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(10.dp))
                     if (profile != null) {
-                        Box(
+                        MemberAvatar(
+                            name = profile.displayName,
+                            colorHex = profile.avatarColorHex,
+                            size = 36.dp,
+                            memberId = profile.memberId,
+                            bordered = true,
+                            ringColor = hero.dividerStrong,
+                            ringGapColor = hero.background,
                             modifier = Modifier
-                                .padding(end = 12.dp)
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, hero.dividerStrong, CircleShape)
-                                .padding(2.dp)
+                                .padding(end = 14.dp)
                                 .clickable(onClick = onOpenSettings),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MemberAvatar(
-                                name = profile.displayName,
-                                colorHex = profile.avatarColorHex,
-                                size = 32.dp,
-                                memberId = profile.memberId,
-                            )
-                        }
+                        )
                     } else {
                         HeroIconButton(
                             icon = Icons.Rounded.Settings,
                             contentDescription = "Настройки",
                             onClick = onOpenSettings,
                             size = 36.dp,
+                            shape = CircleShape,
                             modifier = Modifier.padding(end = 12.dp),
                         )
                     }
@@ -357,6 +339,27 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                // Знаковое фоновое свечение HeroUI (subtle aurora mesh в верхней части экрана)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            hero.primary.copy(alpha = if (hero.isDark) 0.16f else 0.08f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(940f, 180f),
+                        radius = 780f,
+                    )
+                )
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(
+                            hero.secondary.copy(alpha = if (hero.isDark) 0.13f else 0.06f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(120f, 440f),
+                        radius = 680f,
+                    )
+                )
                 .padding(innerPadding)
         ) {
             LazyColumn(
@@ -536,25 +539,34 @@ fun HomeScreen(
                     )
             )
 
-            // Фирменный плавающий док HeroUI (content1 + 1dp Zinc border + Primary Shadow CTA)
-            Surface(
+            // Фирменная левитирующая пилюля HeroUI (glass pill + specular top border + shadow CTA)
+            val dockBorderBrush = if (hero.isDark) {
+                Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f))
+                )
+            } else {
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.04f))
+                )
+            }
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp)
                     .shadow(
-                        elevation = if (hero.isDark) 18.dp else 14.dp,
-                        shape = RoundedCornerShape(18.dp),
-                        ambientColor = Color.Black.copy(alpha = if (hero.isDark) 0.55f else 0.14f),
-                        spotColor = Color.Black.copy(alpha = if (hero.isDark) 0.65f else 0.16f),
-                    ),
-                shape = RoundedCornerShape(18.dp),
-                color = hero.content1,
-                border = androidx.compose.foundation.BorderStroke(1.dp, hero.dividerStrong),
+                        elevation = if (hero.isDark) 24.dp else 18.dp,
+                        shape = CircleShape,
+                        ambientColor = Color.Black.copy(alpha = if (hero.isDark) 0.70f else 0.14f),
+                        spotColor = Color.Black.copy(alpha = if (hero.isDark) 0.80f else 0.16f),
+                    )
+                    .clip(CircleShape)
+                    .background(if (hero.isDark) Color(0xEC141418) else Color(0xF5FFFFFF))
+                    .border(1.dp, dockBorderBrush, CircleShape)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     HeroIconButton(
@@ -562,6 +574,7 @@ fun HomeScreen(
                         contentDescription = "Скриншот из галереи",
                         onClick = onQuickPickGallery,
                         variant = HeroButtonVariant.LIGHT,
+                        shape = CircleShape,
                         size = 44.dp,
                     )
                     HeroIconButton(
@@ -569,6 +582,7 @@ fun HomeScreen(
                         contentDescription = "Ввести вручную",
                         onClick = onOpenManualReceipt,
                         variant = HeroButtonVariant.LIGHT,
+                        shape = CircleShape,
                         size = 44.dp,
                     )
                     HeroIconButton(
@@ -576,18 +590,19 @@ fun HomeScreen(
                         contentDescription = "Настройки",
                         onClick = onOpenSettings,
                         variant = HeroButtonVariant.LIGHT,
+                        shape = CircleShape,
                         size = 44.dp,
                     )
 
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
 
                     HeroButton(
                         onClick = onQuickScanCamera,
                         color = HeroColor.PRIMARY,
                         variant = HeroButtonVariant.SHADOW,
-                        shape = RoundedCornerShape(HeroRadius.Medium),
+                        shape = CircleShape,
                         height = 44.dp,
-                        contentPadding = PaddingValues(horizontal = 18.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PhotoCamera,
@@ -918,9 +933,11 @@ fun HomeScreen(
 }
 
 /**
- * Центральная карточка в эстетике HeroUI Pro:
- * чистая Zinc-поверхность `content1` с тонким `1dp` контуром, мягким радиальным свечением акцента в углу,
- * вложенной `content2` строкой баланса и упругими чипами присутствия.
+ * Флагманская HeroUI Pro карточка в духе официальных примеров heroui.com:
+ * - чистый воздух и смелая типографика без «коробок внутри коробок»;
+ * - мягкий внутренний градиент-ореол;
+ * - фирменный матовый футер (`isFooterBlurred`) с интерактивными круглыми аватарами `<Avatar isBordered />`
+ *   для выбора присутствующих за столом.
  */
 @Composable
 private fun HeroTurnCard(
@@ -950,7 +967,8 @@ private fun HeroTurnCard(
     )
 
     HeroCard(
-        shape = RoundedCornerShape(HeroRadius.XLarge),
+        shape = RoundedCornerShape(24.dp),
+        backgroundColor = if (hero.isDark) Color(0xCC141418) else hero.content1,
         contentPadding = PaddingValues(0.dp),
     ) {
         Box(
@@ -959,109 +977,94 @@ private fun HeroTurnCard(
                 .background(
                     Brush.radialGradient(
                         colors = listOf(
-                            hero.primary.copy(alpha = if (hero.isDark) 0.16f else 0.08f),
+                            hero.primary.copy(alpha = if (hero.isDark) 0.18f else 0.09f),
                             Color.Transparent,
                         ),
-                        center = Offset(920f, 80f),
-                        radius = 640f,
+                        center = Offset(920f, 40f),
+                        radius = 680f,
                     )
                 )
         ) {
-            Column(
-                modifier = Modifier.padding(top = 16.dp, bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Верхний воздушный блок без лишних рамок
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 18.dp),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    HeroChip(
-                        text = "Очередь платить",
-                        color = HeroColor.PRIMARY,
-                        variant = HeroChipVariant.FLAT,
-                        leadingIcon = Icons.Rounded.Payments,
-                    )
-                    HeroChip(
-                        text = "За столом ${presentMemberIds.size} из ${members.size}",
-                        color = HeroColor.SUCCESS,
-                        variant = HeroChipVariant.DOT,
-                    )
-                }
-
-                AnimatedContent(
-                    targetState = suggestedMember,
-                    transitionSpec = {
-                        (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith
-                            (fadeOut(tween(140)) + scaleOut(targetScale = 0.97f))
-                    },
-                    label = "heroMemberSwap",
-                ) { member ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(62.dp)
-                                .clip(CircleShape)
-                                .border(1.5.dp, hero.dividerStrong, CircleShape)
-                                .padding(3.dp),
-                            contentAlignment = Alignment.Center,
+                        Text(
+                            text = "ОЧЕРЕДЬ ПЛАТИТЬ",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.2.sp,
+                            color = hero.primary,
+                        )
+                        HeroChip(
+                            text = "${presentMemberIds.size} из ${members.size} за столом",
+                            color = HeroColor.SUCCESS,
+                            variant = HeroChipVariant.DOT,
+                        )
+                    }
+
+                    AnimatedContent(
+                        targetState = suggestedMember,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + scaleIn(initialScale = 0.96f)) togetherWith
+                                (fadeOut(tween(140)) + scaleOut(targetScale = 0.97f))
+                        },
+                        label = "heroMemberSwap",
+                    ) { member ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             MemberAvatar(
                                 name = member.displayName,
                                 colorHex = member.avatarColorHex,
-                                size = 54.dp,
+                                size = 56.dp,
                                 memberId = member.memberId,
+                                bordered = true,
+                                ringColor = hero.primary,
+                                ringGapColor = hero.content1,
                             )
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(
-                                text = member.displayName,
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = hero.foreground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = hero.foregroundMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                            ) {
+                                Text(
+                                    text = member.displayName,
+                                    style = MaterialTheme.typography.headlineLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.6).sp,
+                                    color = hero.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = hero.foregroundMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
-                }
 
-                // Вложенная Zinc-панель баланса `content2`
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    shape = RoundedCornerShape(HeroRadius.Medium),
-                    color = hero.content2,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
-                    onClick = onOpenSettle,
-                ) {
+                    // Чистый открытый блок суммы + компактная пилюля «Закрыть» (без вложенной коробки)
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalAlignment = Alignment.Bottom,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = "Текущий баланс",
                                 style = MaterialTheme.typography.labelSmall,
@@ -1070,8 +1073,8 @@ private fun HeroTurnCard(
                             FormattedMoneyText(
                                 minor = animatedHeroBalance.toLong(),
                                 withSign = true,
-                                fontSize = 23.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 32.sp,
+                                fontWeight = FontWeight.ExtraBold,
                                 color = amountColor,
                             )
                         }
@@ -1079,9 +1082,9 @@ private fun HeroTurnCard(
                             onClick = onOpenSettle,
                             color = HeroColor.PRIMARY,
                             variant = HeroButtonVariant.FLAT,
-                            shape = RoundedCornerShape(HeroRadius.Small),
-                            height = 36.dp,
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            shape = CircleShape,
+                            height = 38.dp,
+                            contentPadding = PaddingValues(horizontal = 14.dp),
                         ) {
                             Text("Закрыть", style = MaterialTheme.typography.labelLarge)
                             Spacer(modifier = Modifier.width(2.dp))
@@ -1090,67 +1093,61 @@ private fun HeroTurnCard(
                     }
                 }
 
-                // Горизонтальная лента чипов присутствия HeroUI
+                // Фирменный матовый футер HeroUI (`isFooterBlurred`): интерактивный ряд аватаров «За столом»
+                HorizontalDivider(color = hero.divider)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(if (hero.isDark) Color(0x991E1E24) else hero.content2.copy(alpha = 0.65f))
                         .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp),
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     members.forEach { member ->
                         val on = member.memberId in presentMemberIds
-                        val chipBg by animateColorAsState(
-                            targetValue = if (on) hero.primaryFlat else hero.content2,
-                            animationSpec = tween(180),
-                            label = "heroPresBg",
+                        val avatarAlpha by animateFloatAsState(
+                            targetValue = if (on) 1f else 0.36f,
+                            animationSpec = tween(200),
+                            label = "presAlpha_${member.memberId}",
                         )
-                        val chipFg by animateColorAsState(
-                            targetValue = if (on) hero.primary else hero.foregroundMuted,
-                            animationSpec = tween(180),
-                            label = "heroPresFg",
+                        val avatarScale by animateFloatAsState(
+                            targetValue = if (on) 1f else 0.90f,
+                            animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMedium),
+                            label = "presScale_${member.memberId}",
                         )
-                        val chipBorder by animateColorAsState(
-                            targetValue = if (on) hero.primary.copy(alpha = 0.45f) else hero.divider,
-                            animationSpec = tween(180),
-                            label = "heroPresBorder",
-                        )
-                        Surface(
-                            shape = CircleShape,
-                            color = chipBg,
-                            border = androidx.compose.foundation.BorderStroke(1.dp, chipBorder),
-                            onClick = {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onTogglePresence(member.memberId)
-                            },
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .animateContentSize(spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMedium))
-                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                AnimatedVisibility(
-                                    visible = on,
-                                    enter = scaleIn(spring(0.6f, Spring.StiffnessMedium)) + expandHorizontally(),
-                                    exit = scaleOut() + shrinkHorizontally(),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = chipFg,
-                                        modifier = Modifier.size(14.dp),
-                                    )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    alpha = avatarAlpha
+                                    scaleX = avatarScale
+                                    scaleY = avatarScale
                                 }
-                                Text(
-                                    text = member.displayName,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = chipFg,
-                                )
-                            }
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onTogglePresence(member.memberId)
+                                }
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        ) {
+                            MemberAvatar(
+                                name = member.displayName,
+                                colorHex = member.avatarColorHex,
+                                size = 40.dp,
+                                memberId = member.memberId,
+                                bordered = on,
+                                ringColor = hero.primary,
+                                ringGapColor = if (hero.isDark) Color(0xFF1E1E24) else hero.content2,
+                            )
+                            Text(
+                                text = member.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (on) hero.foreground else hero.foregroundMuted,
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -1343,6 +1340,9 @@ private fun HeroBalancesSection(
                             colorHex = member.avatarColorHex,
                             size = 40.dp,
                             memberId = member.memberId,
+                            bordered = member.memberId == myMemberId,
+                            ringColor = hero.primary,
+                            ringGapColor = hero.content1,
                         )
                         Column(
                             modifier = Modifier.weight(1f),

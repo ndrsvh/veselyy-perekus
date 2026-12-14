@@ -171,34 +171,41 @@ fun memberInitials(name: String): String {
 }
 
 /**
- * Фирменный аватар Google Material 3 Expressive (Android 16):
- * органическая геометрическая форма из MaterialShapes (Cookie, Clover, SoftBurst, Sunny, Gem),
- * чистая плоская заливка без глянца и обводок.
+ * Фирменный аватар в стиле HeroUI (`<Avatar isBordered />`):
+ * идеальный круг с мягким объёмным градиентом и опциональным кольцом-обводкой с зазором.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MemberAvatar(
     name: String,
     colorHex: String,
     size: Dp = 40.dp,
     memberId: String? = null,
+    bordered: Boolean = false,
+    ringColor: Color = Color.Transparent,
+    ringGapColor: Color = Color.Transparent,
     modifier: Modifier = Modifier,
 ) {
     val spec = remember(colorHex) { AvatarSpec.parse(colorHex) }
-    val bg = remember(spec.colorHex) { parseHexColor(spec.colorHex) }
-    val initials = remember(name) { memberInitials(name) }
-    val polygon = remember(name) {
-        val shapes = listOf(
-            MaterialShapes.Cookie9Sided,
-            MaterialShapes.Clover4Leaf,
-            MaterialShapes.SoftBurst,
-            MaterialShapes.Cookie6Sided,
-            MaterialShapes.Sunny,
-            MaterialShapes.Gem,
+    val baseColor = remember(spec.colorHex) { parseHexColor(spec.colorHex) }
+    val gradientBrush = remember(baseColor) {
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            colors = listOf(
+                Color(
+                    red = (baseColor.red * 1.18f).coerceAtMost(1f),
+                    green = (baseColor.green * 1.18f).coerceAtMost(1f),
+                    blue = (baseColor.blue * 1.18f).coerceAtMost(1f),
+                    alpha = 1f,
+                ),
+                Color(
+                    red = baseColor.red * 0.78f,
+                    green = baseColor.green * 0.78f,
+                    blue = baseColor.blue * 0.78f,
+                    alpha = 1f,
+                ),
+            )
         )
-        shapes[abs(name.hashCode()) % shapes.size]
     }
-    val shape = polygon.toShape()
+    val initials = remember(name) { memberInitials(name) }
 
     val photoStore = LocalAvatarPhotoStore.current
     val rev = photoStore?.revision?.collectAsState()?.value ?: 0
@@ -206,11 +213,25 @@ fun MemberAvatar(
         if (memberId != null && photoStore != null) photoStore.loadBitmap(memberId) else null
     }
 
-    Box(
-        modifier = modifier
+    val outerModifier = if (bordered) {
+        modifier
             .size(size)
-            .clip(shape)
-            .background(bg),
+            .clip(CircleShape)
+            .border(2.dp, if (ringColor != Color.Transparent) ringColor else baseColor, CircleShape)
+            .padding(2.5.dp)
+            .then(if (ringGapColor != Color.Transparent) Modifier.background(ringGapColor, CircleShape) else Modifier)
+            .padding(1.5.dp)
+            .clip(CircleShape)
+            .background(gradientBrush)
+    } else {
+        modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(gradientBrush)
+    }
+
+    Box(
+        modifier = outerModifier,
         contentAlignment = Alignment.Center,
     ) {
         if (photoBitmap != null) {
@@ -223,15 +244,16 @@ fun MemberAvatar(
         } else if (!spec.emoji.isNullOrBlank()) {
             Text(
                 text = spec.emoji,
-                fontSize = (size.value * 0.46f).sp,
+                fontSize = (size.value * 0.44f).sp,
                 maxLines = 1,
             )
         } else {
             Text(
                 text = initials,
                 color = Color.White,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.34f).sp,
+                letterSpacing = 0.2.sp,
                 maxLines = 1,
             )
         }

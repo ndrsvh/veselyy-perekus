@@ -98,12 +98,12 @@ val RazdeliLightColors = RazdeliColors(
 val LocalRazdeliColors = staticCompositionLocalOf { RazdeliDarkColors }
 
 val AvatarPaletteHex = listOf(
-    "#1A73E8",
-    "#E8710A",
-    "#1E8E3E",
-    "#9334E6",
-    "#D93025",
-    "#00897B",
-    "#E52592",
-    "#3949AB",
+    "#006FEE",
+    "#7828C8",
+    "#17C964",
+    "#F5A524",
+    "#F31260",
+    "#06B6D4",
+    "#6366F1",
+    "#EC4899",
 )

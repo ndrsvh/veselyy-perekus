@@ -95,19 +95,23 @@ private fun HeroPalette.resolveSemantic(color: HeroColor): Triple<Color, Color, 
 }
 
 /**
- * Фирменная карточка HeroUI (`bg-content1`, `rounded-large`, тонкий `1dp` Zinc border + мягкая тень).
+ * Фирменная карточка HeroUI Pro:
+ * - в тёмной теме: глубокий Zinc-стеклянный слой с верхним зеркальным градиентным бликом `1dp`;
+ * - в светлой теме: чистая левитирующая белая карточка с мягкой рассеянной тенью `shadow-large`
+ *   и едва заметным контуром (без грубых серых рамок).
  */
 @Composable
 fun HeroCard(
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(HeroRadius.Large),
     backgroundColor: Color = HeroTheme.colors.content1,
-    borderColor: Color = HeroTheme.colors.divider,
-    elevation: Dp = if (HeroTheme.colors.isDark) 0.dp else 2.dp,
+    borderColor: Color? = null,
+    elevation: Dp = if (HeroTheme.colors.isDark) 0.dp else 10.dp,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val hero = HeroTheme.colors
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -116,7 +120,20 @@ fun HeroCard(
         label = "heroCardScale",
     )
 
-    Surface(
+    val borderBrush = if (borderColor != null) {
+        androidx.compose.ui.graphics.SolidColor(borderColor)
+    } else if (hero.isDark) {
+        androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(
+                Color.White.copy(alpha = 0.14f),
+                Color.White.copy(alpha = 0.04f),
+            )
+        )
+    } else {
+        androidx.compose.ui.graphics.SolidColor(hero.divider)
+    }
+
+    Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -127,26 +144,27 @@ fun HeroCard(
                     Modifier.shadow(
                         elevation = elevation,
                         shape = shape,
-                        ambientColor = Color.Black.copy(alpha = 0.06f),
-                        spotColor = Color.Black.copy(alpha = 0.08f),
+                        ambientColor = Color(0xFF0F172A).copy(alpha = 0.08f),
+                        spotColor = Color(0xFF0F172A).copy(alpha = 0.10f),
                     )
                 } else Modifier
-            ),
-        shape = shape,
-        color = backgroundColor,
-        border = BorderStroke(1.dp, borderColor),
+            )
+            .clip(shape)
+            .background(backgroundColor)
+            .border(1.dp, borderBrush, shape)
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    )
+                } else Modifier
+            )
     ) {
         Column(
             modifier = Modifier
-                .then(
-                    if (onClick != null) {
-                        Modifier.clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            onClick = onClick,
-                        )
-                    } else Modifier
-                )
+                .fillMaxWidth()
                 .padding(contentPadding),
             content = content,
         )
