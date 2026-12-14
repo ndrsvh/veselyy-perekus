@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -524,6 +526,8 @@ fun HeroInput(
     modifier: Modifier = Modifier,
     label: String? = null,
     singleLine: Boolean = true,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     val hero = HeroTheme.colors
     var focused by remember { mutableStateOf(false) }
@@ -561,17 +565,22 @@ fun HeroInput(
                     text = placeholder,
                     style = MaterialTheme.typography.bodyMedium,
                     color = hero.foregroundSubtle,
+                    textAlign = textAlign,
                     maxLines = if (singleLine) 1 else 3,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = singleLine,
+                keyboardOptions = keyboardOptions,
                 textStyle = TextStyle(
                     color = hero.foreground,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Normal,
+                    textAlign = textAlign,
+                    fontFeatureSettings = "tnum",
                 ),
                 cursorBrush = SolidColor(hero.primary),
                 modifier = Modifier

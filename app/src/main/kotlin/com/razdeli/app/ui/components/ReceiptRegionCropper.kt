@@ -20,15 +20,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -88,7 +92,7 @@ fun ReceiptRegionCropDialog(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF0E1014))
+                .background(Color.Black)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
@@ -104,7 +108,13 @@ fun ReceiptRegionCropDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    FilledTonalIconButton(onClick = onDismiss) {
+                    FilledTonalIconButton(
+                        onClick = onDismiss,
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = Color(0xFF27272A),
+                            contentColor = Color.White,
+                        ),
+                    ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
                     }
                     Column {
@@ -116,7 +126,7 @@ fun ReceiptRegionCropDialog(
                         Text(
                             text = "QR ФНС считается со всего фото",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color.White.copy(alpha = 0.70f),
+                            color = Color.White.copy(alpha = 0.65f),
                         )
                     }
                 }
@@ -126,11 +136,11 @@ fun ReceiptRegionCropDialog(
                     Icon(
                         imageVector = Icons.Rounded.CropFree,
                         contentDescription = null,
-                        tint = scheme.primary,
+                        tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Весь чек", color = scheme.primary)
+                    Text("Весь чек", color = Color.White)
                 }
             }
 
@@ -266,7 +276,7 @@ fun ReceiptRegionCropDialog(
                         cap = StrokeCap.Round,
                         join = StrokeJoin.Round,
                     )
-                    val accent = scheme.primary
+                    val accent = Color.White
 
                     // Top-Left
                     drawPath(
@@ -317,33 +327,44 @@ fun ReceiptRegionCropDialog(
 
             // Нижняя панель с кнопкой подтверждения
             Surface(
-                color = Color(0xFF171A20),
-                shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                color = Color(0xFF111113),
+                shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilledTonalButton(
-                        onClick = onDismiss,
-                        shape = RoundedCornerShape(18.dp),
-                        modifier = Modifier.height(52.dp),
-                    ) {
-                        Text("Отмена")
-                    }
-                    Button(
-                        onClick = { onConfirmCrop(rect) },
-                        shape = RoundedCornerShape(18.dp),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(19.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Распознать область", style = MaterialTheme.typography.titleSmall)
+                        FilledTonalButton(
+                            onClick = onDismiss,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = Color(0xFF27272A),
+                                contentColor = Color.White,
+                            ),
+                            modifier = Modifier.height(50.dp),
+                        ) {
+                            Text("Отмена")
+                        }
+                        Button(
+                            onClick = { onConfirmCrop(rect) },
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = Color(0xFF09090B),
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp),
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(19.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Распознать область", style = MaterialTheme.typography.titleSmall)
+                        }
                     }
                 }
             }
@@ -421,7 +442,13 @@ fun ReceiptPhotoViewerDialog(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
-                FilledTonalIconButton(onClick = onDismiss) {
+                FilledTonalIconButton(
+                    onClick = onDismiss,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color(0xFF27272A),
+                        contentColor = Color.White,
+                    ),
+                ) {
                     Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
                 }
             }

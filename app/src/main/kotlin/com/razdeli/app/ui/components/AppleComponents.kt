@@ -394,59 +394,58 @@ fun AppleSegmentedControl(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatusRingIcon(
     doneCount: Int,
     totalCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRazdeliColors.current
-    val scheme = MaterialTheme.colorScheme
+    val hero = com.razdeli.app.ui.heroui.HeroTheme.colors
     val isComplete = totalCount > 0 && doneCount >= totalCount
-    val badgeShape = MaterialShapes.Cookie6Sided.toShape()
 
     Box(
         modifier = modifier
             .size(40.dp)
-            .clip(if (isComplete) badgeShape else CircleShape)
-            .background(if (isComplete) colors.posSoft else scheme.surfaceContainerHighest),
+            .clip(CircleShape)
+            .background(if (isComplete) hero.successFlat else hero.content2)
+            .border(
+                width = 1.dp,
+                color = if (isComplete) hero.success.copy(alpha = 0.35f) else hero.divider,
+                shape = CircleShape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (isComplete) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = null,
-                tint = colors.pos,
-                modifier = Modifier.size(20.dp),
+                tint = hero.success,
+                modifier = Modifier.size(19.dp),
             )
         } else {
-            val ratio = if (totalCount > 0) (doneCount.toFloat() / totalCount).coerceIn(0.15f, 1f) else 0.15f
+            val ratio = if (totalCount > 0) (doneCount.toFloat() / totalCount).coerceIn(0.14f, 1f) else 0.14f
             CircularProgressIndicator(
                 progress = { ratio },
-                color = colors.warn,
-                trackColor = colors.warn.copy(alpha = 0.22f),
-                strokeWidth = 3.dp,
+                color = hero.warning,
+                trackColor = hero.warning.copy(alpha = 0.20f),
+                strokeWidth = 2.5.dp,
                 strokeCap = StrokeCap.Round,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(20.dp),
             )
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NearbyOrbAnimation(
     active: Boolean,
     connectedSuccess: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRazdeliColors.current
-    val scheme = MaterialTheme.colorScheme
-    val orbColor = if (connectedSuccess) colors.pos else scheme.primary
-    val orbContainer = if (connectedSuccess) colors.posSoft else scheme.primaryContainer
-    val orbOnContainer = if (connectedSuccess) colors.pos else scheme.onPrimaryContainer
-    val badgeShape = MaterialShapes.SoftBurst.toShape()
+    val hero = com.razdeli.app.ui.heroui.HeroTheme.colors
+    val orbColor = if (connectedSuccess) hero.success else hero.primary
+    val orbContainer = if (connectedSuccess) hero.successFlat else hero.content2
+    val orbOnContainer = if (connectedSuccess) hero.success else hero.foreground
 
     val infinite = rememberInfiniteTransition(label = "nearbyOrb")
     val p1 by infinite.animateFloat(
@@ -477,26 +476,27 @@ fun NearbyOrbAnimation(
                 listOf(p1, p2, p3).forEach { p ->
                     val radius = minR + (maxR - minR) * p
                     drawCircle(
-                        color = orbColor.copy(alpha = (1f - p) * 0.55f),
+                        color = orbColor.copy(alpha = (1f - p) * 0.48f),
                         radius = radius,
                         center = center,
-                        style = Stroke(width = 2.dp.toPx()),
+                        style = Stroke(width = 1.5.dp.toPx()),
                     )
                 }
             }
         }
         Box(
             modifier = Modifier
-                .size(64.dp)
-                .clip(badgeShape)
-                .background(orbContainer),
+                .size(62.dp)
+                .clip(CircleShape)
+                .background(orbContainer)
+                .border(1.5.dp, orbColor.copy(alpha = 0.4f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (connectedSuccess) Icons.Rounded.Check else Icons.Rounded.WifiTethering,
                 contentDescription = null,
                 tint = orbOnContainer,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(26.dp),
             )
         }
     }

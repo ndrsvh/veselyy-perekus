@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -29,7 +30,6 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -83,6 +83,21 @@ fun SettleScreen(
     val settlements = state.settlements.values.sortedByDescending { it.settledAtMs }
     var roundTo10 by remember(initialRoundTo10) { mutableStateOf(initialRoundTo10) }
 
+    val totalToTransferMinor = remember(transfers, roundTo10) {
+        transfers.sumOf { t ->
+            if (roundTo10) ShareSummaryFormatter.roundMinorTo10Rubles(t.amountMinor) else t.amountMinor
+        }
+    }
+
+    fun shareSettlementSummary() {
+        val text = ShareSummaryFormatter.formatSettlementSummary(state, summary, roundTo10)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Поделиться итогами"))
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -99,11 +114,14 @@ fun SettleScreen(
                 )
             },
             navigationIcon = {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                Box(modifier = Modifier.padding(start = 8.dp)) {
+                    HeroIconButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
                         contentDescription = "Назад",
-                        tint = hero.foreground,
+                        onClick = onBack,
+                        variant = HeroButtonVariant.FLAT,
+                        size = 38.dp,
+                        shape = CircleShape,
                     )
                 }
             },
@@ -112,24 +130,19 @@ fun SettleScreen(
                     HeroIconButton(
                         icon = Icons.Rounded.Share,
                         contentDescription = "Поделиться в чат",
-                        onClick = {
-                            val text = ShareSummaryFormatter.formatSettlementSummary(state, summary, roundTo10)
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, text)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, "Поделиться итогами"))
-                        },
-                        color = HeroColor.PRIMARY,
+                        onClick = ::shareSettlementSummary,
+                        color = HeroColor.DEFAULT,
                         variant = HeroButtonVariant.FLAT,
-                        size = 36.dp,
+                        size = 38.dp,
                         iconSize = 18.dp,
+                        shape = CircleShape,
                         modifier = Modifier.padding(end = 12.dp),
                     )
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = hero.background,
+                scrolledContainerColor = hero.content1,
             ),
         )
 
@@ -138,20 +151,51 @@ fun SettleScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "Точный алгоритм свёл все долги к минимальному числу переводов.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = hero.foregroundMuted,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
-                    if (transfers.isNotEmpty()) {
-                        HeroTabs(
-                            tabs = listOf("До копеек", "Округлить до 10 ₽"),
-                            selectedIndex = if (roundTo10) 1 else 0,
-                            onSelect = { roundTo10 = it == 1 },
-                        )
+            if (transfers.isNotEmpty()) {
+                item(key = "settle_summary") {
+                    HeroCard(contentPadding = PaddingValues(18.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "К переводу",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = hero.foregroundMuted,
+                                    )
+                                    FormattedMoneyText(
+                                        minor = totalToTransferMinor,
+                                        fontSize = 26.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = hero.foreground,
+                                    )
+                                }
+                                val countLabel = when {
+                                    transfers.size % 100 in 11..14 -> "${transfers.size} переводов"
+                                    transfers.size % 10 == 1 -> "${transfers.size} перевод"
+                                    transfers.size % 10 in 2..4 -> "${transfers.size} перевода"
+                                    else -> "${transfers.size} переводов"
+                                }
+                                HeroChip(
+                                    text = countLabel,
+                                    color = HeroColor.DEFAULT,
+                                    variant = HeroChipVariant.FLAT,
+                                )
+                            }
+                            Text(
+                                text = "Алгоритм свёл все долги комнаты к минимальному числу переводов.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hero.foregroundMuted,
+                            )
+                            HeroTabs(
+                                tabs = listOf("До копеек", "Округлить до 10 ₽"),
+                                selectedIndex = if (roundTo10) 1 else 0,
+                                onSelect = { roundTo10 = it == 1 },
+                            )
+                        }
                     }
                 }
             }
@@ -250,7 +294,7 @@ fun SettleScreen(
                                         icon = Icons.Rounded.ContentCopy,
                                         contentDescription = "Скопировать перевод",
                                         onClick = {
-                                            val text = "$fromName -> $toName: ${MoneyMath.formatRubles(displayAmount)}"
+                                            val text = "$fromName → $toName: ${MoneyMath.formatRubles(displayAmount)}"
                                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                             cm.setPrimaryClip(ClipData.newPlainText("Перевод", text))
                                             onCopyToast("Скопировали перевод")
@@ -265,6 +309,25 @@ fun SettleScreen(
                                 HorizontalDivider(color = hero.divider)
                             }
                         }
+                    }
+                }
+
+                item(key = "share_summary_cta") {
+                    HeroButton(
+                        onClick = ::shareSettlementSummary,
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.SOLID,
+                        shape = CircleShape,
+                        height = 50.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Поделиться итогами в чат",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }

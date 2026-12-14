@@ -214,8 +214,8 @@ fun HomeScreen(
             TopAppBar(
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Color.Transparent,
-                    scrolledContainerColor = hero.content1.copy(alpha = 0.94f),
+                    containerColor = hero.background,
+                    scrolledContainerColor = hero.content1,
                 ),
                 title = {
                     Row(
@@ -360,7 +360,7 @@ fun HomeScreen(
             LazyColumn(
                 contentPadding = PaddingValues(
                     top = 8.dp,
-                    bottom = 118.dp,
+                    bottom = 124.dp,
                     start = 16.dp,
                     end = 16.dp,
                 ),

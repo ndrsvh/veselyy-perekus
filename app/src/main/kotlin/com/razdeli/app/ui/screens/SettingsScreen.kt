@@ -152,11 +152,14 @@ fun SettingsScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.ArrowBack,
+                    Box(modifier = Modifier.padding(start = 8.dp)) {
+                        HeroIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Назад",
-                            tint = hero.foreground,
+                            onClick = onBack,
+                            variant = HeroButtonVariant.FLAT,
+                            size = 38.dp,
+                            shape = CircleShape,
                         )
                     }
                 },
@@ -448,13 +451,16 @@ fun SettingsScreen(
                                         modifier = Modifier
                                             .size(38.dp)
                                             .clip(RoundedCornerShape(10.dp))
-                                            .background(hero.primaryFlat),
+                                            .background(if (hero.isMonochrome) hero.content2 else hero.primaryFlat)
+                                            .then(
+                                                if (hero.isMonochrome) Modifier.border(1.dp, hero.divider, RoundedCornerShape(10.dp)) else Modifier
+                                            ),
                                         contentAlignment = Alignment.Center,
                                     ) {
                                         Icon(
                                             Icons.Rounded.SystemUpdate,
                                             contentDescription = null,
-                                            tint = hero.primary,
+                                            tint = if (hero.isMonochrome) hero.foreground else hero.primary,
                                             modifier = Modifier.size(20.dp),
                                         )
                                     }
@@ -661,6 +667,8 @@ private fun HeroSettingsActionRow(
     onClick: () -> Unit,
 ) {
     val hero = HeroTheme.colors
+    val resolvedBg = if (hero.isMonochrome) hero.content2 else iconBg
+    val resolvedTint = if (hero.isMonochrome) hero.foreground else iconColor
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -673,13 +681,16 @@ private fun HeroSettingsActionRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(iconBg),
+                .background(resolvedBg)
+                .then(
+                    if (hero.isMonochrome) Modifier.border(1.dp, hero.divider, RoundedCornerShape(10.dp)) else Modifier
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconColor,
+                tint = resolvedTint,
                 modifier = Modifier.size(19.dp),
             )
         }
@@ -708,6 +719,8 @@ private fun HeroSettingsToggleRow(
     switchColor: HeroColor = HeroColor.PRIMARY,
 ) {
     val hero = HeroTheme.colors
+    val resolvedBg = if (hero.isMonochrome) hero.content2 else iconBg
+    val resolvedTint = if (hero.isMonochrome) hero.foreground else iconColor
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -720,13 +733,16 @@ private fun HeroSettingsToggleRow(
             modifier = Modifier
                 .size(38.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(iconBg),
+                .background(resolvedBg)
+                .then(
+                    if (hero.isMonochrome) Modifier.border(1.dp, hero.divider, RoundedCornerShape(10.dp)) else Modifier
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconColor,
+                tint = resolvedTint,
                 modifier = Modifier.size(19.dp),
             )
         }

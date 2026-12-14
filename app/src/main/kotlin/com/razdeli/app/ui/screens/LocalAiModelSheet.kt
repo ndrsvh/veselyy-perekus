@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -21,35 +23,35 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelStatus
 import com.razdeli.app.ocr.LocalModelUiState
-import com.razdeli.app.ui.theme.LocalRazdeliColors
+import com.razdeli.app.ui.heroui.HeroButton
+import com.razdeli.app.ui.heroui.HeroButtonVariant
+import com.razdeli.app.ui.heroui.HeroCard
+import com.razdeli.app.ui.heroui.HeroChip
+import com.razdeli.app.ui.heroui.HeroChipVariant
+import com.razdeli.app.ui.heroui.HeroColor
+import com.razdeli.app.ui.heroui.HeroIconButton
+import com.razdeli.app.ui.heroui.HeroSwitch
+import com.razdeli.app.ui.heroui.HeroTheme
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalAiModelSheet(
     modelState: LocalModelUiState,
@@ -60,15 +62,13 @@ fun LocalAiModelSheet(
     onToggleEnabled: (Boolean) -> Unit,
     onDeleteModel: () -> Unit,
 ) {
-    val colors = LocalRazdeliColors.current
-    val scheme = MaterialTheme.colorScheme
+    val hero = HeroTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val aiBadgeShape = MaterialShapes.SoftBurst.toShape()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = scheme.surfaceContainerLow,
+        containerColor = hero.background,
     ) {
         Column(
             modifier = Modifier
@@ -89,48 +89,46 @@ fun LocalAiModelSheet(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
-                            .clip(aiBadgeShape)
-                            .background(scheme.primaryContainer),
+                            .size(42.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(hero.content2),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(22.dp),
+                            tint = hero.foreground,
+                            modifier = Modifier.size(21.dp),
                         )
                     }
                     Column {
                         Text(
                             text = "Локальный ИИ для чеков",
                             style = MaterialTheme.typography.titleLarge,
-                            color = scheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                            color = hero.foreground,
                         )
                         Text(
                             text = "Google Gemma 4 E2B, полностью офлайн",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.foregroundMuted,
                         )
                     }
                 }
-                FilledTonalIconButton(
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
                     onClick = onDismiss,
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть", modifier = Modifier.size(18.dp))
-                }
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                )
             }
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = scheme.surfaceContainerHigh,
+            HeroCard(
+                borderColor = hero.dividerStrong,
+                contentPadding = PaddingValues(16.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     when (modelState.status) {
                         LocalModelStatus.READY -> {
                             Row(
@@ -146,31 +144,33 @@ fun LocalAiModelSheet(
                                     Icon(
                                         imageVector = Icons.Rounded.CheckCircle,
                                         contentDescription = null,
-                                        tint = colors.pos,
+                                        tint = hero.success,
                                         modifier = Modifier.size(22.dp),
                                     )
                                     Column {
                                         Text(
                                             text = "${modelState.modelName} готова",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = scheme.onSurface,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = hero.foreground,
                                         )
                                         Text(
-                                            text = "На устройстве (${LocalModelManager.formatGb(modelState.installedSizeBytes)}), работает без интернета",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = scheme.onSurfaceVariant,
+                                            text = "На устройстве (${LocalModelManager.formatGb(modelState.installedSizeBytes)}), без интернета",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = hero.foregroundMuted,
                                         )
                                     }
                                 }
-                                Switch(
+                                HeroSwitch(
                                     checked = modelState.enabled,
                                     onCheckedChange = onToggleEnabled,
+                                    color = HeroColor.SUCCESS,
                                 )
                             }
                             Text(
-                                text = "При сканировании модель видит фото чека целиком, исправляет опечатки термопринтера и сверяет итог с QR ФНС.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
+                                text = "Модель видит фото чека целиком, исправляет опечатки термопринтера и сверяет итог с QR ФНС.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hero.foregroundMuted,
                             )
                         }
 
@@ -186,52 +186,58 @@ fun LocalAiModelSheet(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(title, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                                Text("$pct%", style = MaterialTheme.typography.titleSmall, color = scheme.primary)
+                                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
+                                HeroChip(text = "$pct%", color = HeroColor.PRIMARY, variant = HeroChipVariant.FLAT)
                             }
-                            LinearWavyProgressIndicator(
+                            LinearProgressIndicator(
                                 progress = { modelState.progress },
+                                color = hero.primary,
+                                trackColor = hero.content2,
+                                strokeCap = StrokeCap.Round,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {},
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(12.dp),
+                                    .height(6.dp),
                             )
                             Text(
                                 text = "${LocalModelManager.formatGb(modelState.downloadedBytes)} из ${LocalModelManager.formatGb(modelState.totalBytes)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hero.foregroundMuted,
                             )
                         }
 
                         LocalModelStatus.NOT_INSTALLED, LocalModelStatus.ERROR -> {
                             Text(
                                 text = "Зачем нужна локальная Gemma 4?",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = scheme.onSurface,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foreground,
                             )
                             Text(
-                                text = "Быстрый встроенный OCR уже работает сразу, но на мелких или мятых чеках даёт опечатки в названиях. Gemma 4 E2B (2.41 ГБ, Apache 2.0) смотрит на фото прямо на телефоне, без бэкенда и ключей, и раскладывает сложные чеки и скриншоты доставок в чистый список.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurfaceVariant,
+                                text = "Встроенный OCR уже работает сразу, но на мятых чеках даёт опечатки. Gemma 4 E2B (2.41 ГБ, Apache 2.0) анализирует фото прямо на телефоне, без серверов и ключей, и раскладывает сложные чеки в идеальный список.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hero.foregroundMuted,
                             )
                             if (modelState.availableStorageBytes > 0L) {
-                                Text(
+                                HeroChip(
                                     text = "Свободно на телефоне: ${LocalModelManager.formatGb(modelState.availableStorageBytes)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.onSurfaceVariant,
+                                    color = HeroColor.DEFAULT,
+                                    variant = HeroChipVariant.FLAT,
                                 )
                             }
                             if (modelState.downloadedBytes > 0L && modelState.status == LocalModelStatus.NOT_INSTALLED) {
                                 Text(
                                     text = "Уже скачано ${LocalModelManager.formatGb(modelState.downloadedBytes)}, загрузка продолжится с этого места.",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.primary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = hero.foreground,
                                 )
                             }
                             if (!modelState.errorMessage.isNullOrBlank()) {
                                 Text(
                                     text = modelState.errorMessage,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = scheme.error,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = hero.danger,
                                 )
                             }
                         }
@@ -241,14 +247,15 @@ fun LocalAiModelSheet(
 
             when (modelState.status) {
                 LocalModelStatus.DOWNLOADING, LocalModelStatus.IMPORTING -> {
-                    FilledTonalButton(
+                    HeroButton(
                         onClick = onCancelDownload,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
+                        color = HeroColor.DEFAULT,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 48.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Поставить на паузу", style = MaterialTheme.typography.labelLarge)
                     }
@@ -259,29 +266,27 @@ fun LocalAiModelSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        FilledTonalButton(
+                        HeroButton(
                             onClick = onImportFile,
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
+                            color = HeroColor.DEFAULT,
+                            variant = HeroButtonVariant.FLAT,
+                            shape = CircleShape,
+                            height = 46.dp,
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Другой файл", style = MaterialTheme.typography.labelLarge)
                         }
-                        FilledTonalButton(
+                        HeroButton(
                             onClick = onDeleteModel,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = scheme.errorContainer,
-                                contentColor = scheme.onErrorContainer,
-                            ),
-                            shape = RoundedCornerShape(18.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
+                            color = HeroColor.DANGER,
+                            variant = HeroButtonVariant.FLAT,
+                            shape = CircleShape,
+                            height = 46.dp,
+                            modifier = Modifier.weight(1f),
                         ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text("Удалить", style = MaterialTheme.typography.labelLarge)
                         }
@@ -289,38 +294,37 @@ fun LocalAiModelSheet(
                 }
 
                 LocalModelStatus.NOT_INSTALLED, LocalModelStatus.ERROR -> {
-                    Button(
+                    HeroButton(
                         onClick = onDownloadDefault,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.SOLID,
+                        shape = CircleShape,
+                        height = 50.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        val label = if (modelState.downloadedBytes > 0L) {
-                            "Продолжить загрузку Gemma 4 E2B"
-                        } else {
-                            "Скачать Gemma 4 E2B (2.41 ГБ)"
-                        }
-                        Text(label, style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            text = if (modelState.downloadedBytes > 0L) "Продолжить загрузку Gemma 4" else "Скачать Gemma 4 E2B (2.41 ГБ)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
                     }
-
-                    OutlinedButton(
+                    HeroButton(
                         onClick = onImportFile,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp),
+                        color = HeroColor.DEFAULT,
+                        variant = HeroButtonVariant.BORDERED,
+                        shape = CircleShape,
+                        height = 46.dp,
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(19.dp))
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Выбрать готовый файл .litertlm", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
-
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 }
