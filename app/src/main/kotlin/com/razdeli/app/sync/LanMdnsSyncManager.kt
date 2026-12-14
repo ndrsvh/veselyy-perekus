@@ -14,10 +14,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
@@ -57,6 +61,7 @@ class LanMdnsSyncManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val knownPeers = ConcurrentHashMap<String, LanPeerInfo>()
     private var debouncedPushJob: Job? = null
+    private var periodicLanSyncJob: Job? = null
 
     private var server: LanSyncServer? = null
     private var registeredServiceName: String? = null
@@ -196,6 +201,17 @@ class LanMdnsSyncManager(
         runCatching {
             mgr.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discListener)
         }
+
+        // Лёгкий локальный пульс каждые 12 с, пока приложение открыто и есть пиры в Wi-Fi
+        periodicLanSyncJob?.cancel()
+        periodicLanSyncJob = scope.launch {
+            while (isActive && isStarted) {
+                delay(LAN_HEARTBEAT_MS)
+                if (isStarted && knownPeers.isNotEmpty()) {
+                    syncAllKnownPeersParallel()
+                }
+            }
+        }
     }
 
     fun stop() {
@@ -208,6 +224,8 @@ class LanMdnsSyncManager(
         }
         isStarted = false
         debouncedPushJob?.cancel()
+        periodicLanSyncJob?.cancel()
+        periodicLanSyncJob = null
         registrationListener?.let { l -> runCatching { nsdManager?.unregisterService(l) } }
         discoveryListener?.let { l -> runCatching { nsdManager?.stopServiceDiscovery(l) } }
         registrationListener = null
@@ -226,19 +244,27 @@ class LanMdnsSyncManager(
     fun syncWithAllKnownPeersNow() {
         if (!isStarted || knownPeers.isEmpty()) return
         scope.launch {
-            for (peer in knownPeers.values.toList()) {
-                syncSinglePeer(peer)
-            }
+            syncAllKnownPeersParallel()
         }
     }
 
     private fun schedulePushToKnownPeers() {
         debouncedPushJob?.cancel()
         debouncedPushJob = scope.launch {
-            delay(500L)
-            for (peer in knownPeers.values.toList()) {
-                syncSinglePeer(peer)
-            }
+            delay(LAN_PUSH_DEBOUNCE_MS)
+            syncAllKnownPeersParallel()
+        }
+    }
+
+    private suspend fun syncAllKnownPeersParallel() {
+        val peers = knownPeers.values.toList()
+        if (peers.isEmpty()) return
+        coroutineScope {
+            peers.map { peer ->
+                async(Dispatchers.IO) {
+                    syncSinglePeer(peer)
+                }
+            }.awaitAll()
         }
     }
 
@@ -324,5 +350,7 @@ class LanMdnsSyncManager(
 
     companion object {
         private const val SERVICE_TYPE = "_razdeli._tcp."
+        private const val LAN_PUSH_DEBOUNCE_MS = 120L
+        private const val LAN_HEARTBEAT_MS = 12_000L
     }
 }

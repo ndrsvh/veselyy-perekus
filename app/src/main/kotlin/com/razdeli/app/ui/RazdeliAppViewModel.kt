@@ -145,6 +145,19 @@ class RazdeliAppViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            var lastGroupIds: Set<String> = emptySet()
+            repository.groups.collect { list ->
+                val currentIds = list.map { it.groupId }.toSet()
+                if (currentIds != lastGroupIds) {
+                    lastGroupIds = currentIds
+                    if (currentIds.isNotEmpty() && preferences.settings.value.relaySyncEnabled) {
+                        relaySync.refreshLiveSubscriptions(forceFullPull = true)
+                        lanSync.syncWithAllKnownPeersNow()
+                    }
+                }
+            }
+        }
         relaySync.onRemoteEventsImported = { _, added ->
             if (added > 0) {
                 showToast("Прилетело обновление по сети (+$added)")
@@ -160,13 +173,14 @@ class RazdeliAppViewModel(
     fun onAppForeground() {
         lanSync.startIfEnabled()
         if (preferences.settings.value.relaySyncEnabled) {
-            relaySync.triggerSyncAsync()
+            relaySync.startLive()
             appUpdater.checkForUpdatesAsync(silent = true)
         }
     }
 
     fun onAppBackground() {
         lanSync.stop()
+        relaySync.stopLive()
     }
 
     fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
@@ -197,8 +211,10 @@ class RazdeliAppViewModel(
         relaySync.refreshConfigState()
         if (enabled) {
             BackgroundSyncWorker.schedule(context)
+            relaySync.startLive()
             syncNow(forceFullPull = true)
         } else {
+            relaySync.stopLive()
             BackgroundSyncWorker.cancel(context)
         }
     }
@@ -216,6 +232,7 @@ class RazdeliAppViewModel(
         preferences.setRelayUrls(urls)
         relaySync.refreshConfigState()
         if (preferences.settings.value.relaySyncEnabled) {
+            relaySync.startLive()
             syncNow(forceFullPull = true)
         }
     }
@@ -224,6 +241,7 @@ class RazdeliAppViewModel(
         preferences.resetRelayUrls()
         relaySync.refreshConfigState()
         if (preferences.settings.value.relaySyncEnabled) {
+            relaySync.startLive()
             syncNow(forceFullPull = true)
         }
     }
