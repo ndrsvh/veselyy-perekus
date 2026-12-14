@@ -1,0 +1,276 @@
+package com.razdeli.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.razdeli.app.data.GroupListItem
+import com.razdeli.app.data.LocalProfile
+import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.sync.NearbyRoomManager
+import com.razdeli.app.sync.NearbyRoomState
+import com.razdeli.domain.balance.BalanceSummary
+import com.razdeli.domain.crdt.GroupState
+import com.razdeli.domain.crdt.ReceiptAdjustmentData
+import com.razdeli.domain.crdt.ReceiptItemData
+import com.razdeli.domain.money.MoneyMath
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+sealed interface AppScreen {
+    data object Onboarding : AppScreen
+    data object Home : AppScreen
+    data class ReceiptDetail(val receiptId: String) : AppScreen
+    data class AddReceipt(val startManual: Boolean = false) : AppScreen
+    data object Settle : AppScreen
+}
+
+enum class SyncSheetTab { NEARBY, FILE }
+enum class SyncSheetRole { HOST, GUEST }
+
+data class SyncSheetState(
+    val tab: SyncSheetTab = SyncSheetTab.NEARBY,
+    val role: SyncSheetRole = SyncSheetRole.HOST,
+)
+
+class RazdeliAppViewModel(
+    val repository: RazdeliRepository,
+    val nearby: NearbyRoomManager,
+) : ViewModel() {
+
+    val profile: StateFlow<LocalProfile?> = repository.profile
+    val groups: StateFlow<List<GroupListItem>> = repository.groups
+    val activeGroupState: StateFlow<GroupState?> = repository.activeGroupState
+    val presentMemberIds: StateFlow<Set<String>> = repository.presentMemberIds
+    val balanceSummary: StateFlow<BalanceSummary?> = repository.activeBalanceSummary
+    val nearbyState: StateFlow<NearbyRoomState> = nearby.state
+
+    private val _darkTheme = MutableStateFlow(true)
+    val darkTheme: StateFlow<Boolean> = _darkTheme.asStateFlow()
+
+    private val _screen = MutableStateFlow<AppScreen>(
+        if (repository.profile.value == null || repository.groups.value.isEmpty()) {
+            AppScreen.Onboarding
+        } else {
+            AppScreen.Home
+        }
+    )
+    val screen: StateFlow<AppScreen> = _screen.asStateFlow()
+
+    private val _isBackNavigation = MutableStateFlow(false)
+    val isBackNavigation: StateFlow<Boolean> = _isBackNavigation.asStateFlow()
+
+    private val _syncSheet = MutableStateFlow<SyncSheetState?>(null)
+    val syncSheet: StateFlow<SyncSheetState?> = _syncSheet.asStateFlow()
+
+    private val _toast = MutableStateFlow<String?>(null)
+    val toast: StateFlow<String?> = _toast.asStateFlow()
+    private var toastJob: Job? = null
+
+    private val _pendingReceiptImageUri = MutableStateFlow<android.net.Uri?>(null)
+    val pendingReceiptImageUri: StateFlow<android.net.Uri?> = _pendingReceiptImageUri.asStateFlow()
+
+    fun openSharedReceiptImage(uri: android.net.Uri) {
+        _pendingReceiptImageUri.value = uri
+        if (repository.profile.value != null && repository.activeGroupState.value != null) {
+            navigateTo(AppScreen.AddReceipt(startManual = false), back = false)
+        }
+    }
+
+    fun consumePendingReceiptImage() {
+        _pendingReceiptImageUri.value = null
+    }
+
+    init {
+        viewModelScope.launch {
+            repository.activeGroupState.collect { st ->
+                if (st != null && _screen.value is AppScreen.Onboarding) {
+                    navigateTo(AppScreen.Home, back = false)
+                }
+            }
+        }
+    }
+
+    fun toggleTheme() {
+        _darkTheme.value = !_darkTheme.value
+    }
+
+    fun showToast(message: String) {
+        _toast.value = message
+        toastJob?.cancel()
+        toastJob = viewModelScope.launch {
+            delay(2600)
+            _toast.value = null
+        }
+    }
+
+    fun completeOnboarding(displayName: String, colorHex: String, groupName: String, withDemo: Boolean) {
+        val cleanName = displayName.trim().ifEmpty { "Участник" }
+        repository.createOrUpdateProfile(cleanName, colorHex)
+        repository.createGroup(
+            name = groupName.trim().ifEmpty { if (withDemo) "Пятничная тусовка" else "Наша компания" },
+            seedDemoData = withDemo,
+        )
+        navigateTo(AppScreen.Home, back = false)
+    }
+
+    fun joinFriendRoomFromOnboarding(displayName: String, colorHex: String) {
+        val cleanName = displayName.trim().ifEmpty { "Участник" }
+        repository.createOrUpdateProfile(cleanName, colorHex)
+        openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST)
+    }
+
+    fun navigateTo(target: AppScreen, back: Boolean = false) {
+        _isBackNavigation.value = back
+        _screen.value = target
+    }
+
+    fun openSyncSheet(tab: SyncSheetTab = SyncSheetTab.NEARBY, role: SyncSheetRole = SyncSheetRole.HOST) {
+        _syncSheet.value = SyncSheetState(tab, role)
+    }
+
+    fun updateSyncSheet(tab: SyncSheetTab? = null, role: SyncSheetRole? = null) {
+        val cur = _syncSheet.value ?: SyncSheetState()
+        _syncSheet.value = cur.copy(
+            tab = tab ?: cur.tab,
+            role = role ?: cur.role,
+        )
+    }
+
+    fun closeSyncSheet() {
+        _syncSheet.value = null
+    }
+
+    fun selectGroup(groupId: String) {
+        repository.selectGroup(groupId)
+    }
+
+    fun createNewGroup(name: String) {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        repository.createGroup(clean, seedDemoData = false)
+        showToast("Группа «$clean» создана")
+    }
+
+    fun addManualMember(displayName: String, colorHex: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.addManualMember(gid, displayName, colorHex)
+        showToast("Добавили участника: ${displayName.trim()}")
+    }
+
+    fun togglePresence(memberId: String) {
+        repository.togglePresence(memberId)
+    }
+
+    fun saveReceipt(
+        paidByMemberId: String,
+        merchantName: String,
+        items: List<ReceiptItemData>,
+        adjustments: List<ReceiptAdjustmentData>,
+    ) {
+        val gid = activeGroupState.value?.groupId ?: return
+        val receiptId = repository.addReceipt(gid, paidByMemberId, merchantName, items, adjustments)
+        navigateTo(AppScreen.ReceiptDetail(receiptId), back = false)
+        openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST)
+        showToast("Чек сохранён, можно раздать рядом")
+    }
+
+    fun toggleMyShare(receiptId: String, itemId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        val myId = profile.value?.memberId ?: return
+        repository.toggleItemShare(gid, receiptId, itemId, myId)
+    }
+
+    fun toggleShareForMember(receiptId: String, itemId: String, memberId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.toggleItemShare(gid, receiptId, itemId, memberId)
+    }
+
+    fun splitSingleItemEvenly(receiptId: String, itemId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.splitSingleItemEvenly(gid, receiptId, itemId)
+        showToast("Разделили позицию на всех за столом")
+    }
+
+    fun adjustShare(receiptId: String, itemId: String, memberId: String, delta: Int) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.adjustItemShare(gid, receiptId, itemId, memberId, delta)
+    }
+
+    fun splitUnassigned(receiptId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        val count = repository.splitUnassignedEvenly(gid, receiptId)
+        showToast(if (count > 0) "Разделили $count поз. поровну" else "Все позиции уже отмечены")
+    }
+
+    fun toggleAdjustmentMode(receiptId: String, adjustmentId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.toggleAdjustmentMode(gid, receiptId, adjustmentId)
+    }
+
+    fun recordSettlement(fromMemberId: String, toMemberId: String, amountMinor: Long) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.recordSettlement(gid, fromMemberId, toMemberId, amountMinor)
+        showToast("Записали перевод ${MoneyMath.formatRubles(amountMinor)}")
+    }
+
+    fun startHostingNearby() {
+        val group = activeGroupState.value ?: return
+        val me = profile.value ?: return
+        nearby.startHosting(group.groupId, me.displayName, group.name.ifEmpty { "Razdeli" })
+    }
+
+    fun startDiscoveringNearby() {
+        nearby.startDiscovery()
+    }
+
+    fun connectToNearbyRoom(endpointId: String) {
+        val me = profile.value ?: return
+        nearby.connectToRoom(endpointId, me.displayName)
+    }
+
+    fun stopNearby() {
+        nearby.stop()
+    }
+
+    fun exportActiveGroupBytes(): Pair<String, ByteArray>? {
+        val group = activeGroupState.value ?: return null
+        val bytes = repository.exportShareFileBytes(group.groupId)
+        return (group.name.ifEmpty { "razdeli" }) to bytes
+    }
+
+    fun importShareFileBytes(rawBytes: ByteArray) {
+        runCatching { repository.importShareFileBytes(rawBytes) }
+            .onSuccess { outcome ->
+                if (_screen.value is AppScreen.Onboarding && repository.profile.value != null) {
+                    navigateTo(AppScreen.Home, back = false)
+                }
+                val msg = when {
+                    outcome.joinedNewGroup -> "Вы в группе «${outcome.groupName}»"
+                    outcome.addedEventsCount > 0 -> "Обновлено событий: +${outcome.addedEventsCount}"
+                    else -> "История уже актуальна"
+                }
+                showToast(msg)
+            }
+            .onFailure {
+                showToast("Не удалось прочитать файл .razdeli")
+            }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        nearby.stop()
+    }
+
+    class Factory(
+        private val repository: RazdeliRepository,
+        private val nearby: NearbyRoomManager,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            RazdeliAppViewModel(repository, nearby) as T
+    }
+}

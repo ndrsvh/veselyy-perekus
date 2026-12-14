@@ -1,22 +1,304 @@
 package com.razdeli.app
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import com.razdeli.app.ocr.ReceiptScanCoordinator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.razdeli.app.data.RazdeliDatabaseHelper
+import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.sync.NearbyRoomManager
+import com.razdeli.app.sync.RazdeliFileShare
+import com.razdeli.app.ui.AppScreen
+import com.razdeli.app.ui.RazdeliAppViewModel
+import com.razdeli.app.ui.SyncSheetRole
+import com.razdeli.app.ui.SyncSheetTab
+import com.razdeli.app.ui.components.DynamicIslandToast
+import com.razdeli.app.ui.screens.AddReceiptScreen
+import com.razdeli.app.ui.screens.HomeScreen
+import com.razdeli.app.ui.screens.OnboardingScreen
+import com.razdeli.app.ui.screens.ReceiptDetailScreen
+import com.razdeli.app.ui.screens.SettleScreen
+import com.razdeli.app.ui.screens.SyncBottomSheet
 import com.razdeli.app.ui.theme.RazdeliTheme
 
 class MainActivity : ComponentActivity() {
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
 
-    enableEdgeToEdge()
-    setContent {
-      RazdeliTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+    private val databaseHelper by lazy { RazdeliDatabaseHelper(applicationContext) }
+    private val repository by lazy { RazdeliRepository(databaseHelper) }
+    private val nearbyManager by lazy { NearbyRoomManager(applicationContext, repository) }
+    private val viewModel: RazdeliAppViewModel by viewModels {
+        RazdeliAppViewModel.Factory(repository, nearbyManager)
     }
-  }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
+        handleIncomingIntent(intent)
+
+        setContent {
+            val isDark by viewModel.darkTheme.collectAsState()
+            LaunchedEffect(isDark) {
+                val style = if (isDark) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+            RazdeliTheme(darkTheme = isDark) {
+                RazdeliRoot(viewModel = viewModel)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    private fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        val uri: Uri? = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+            }
+            else -> null
+        }
+        if (uri != null) {
+            val mime = intent.type.orEmpty()
+            if (mime.startsWith("image/")) {
+                viewModel.openSharedReceiptImage(uri)
+            } else {
+                RazdeliFileShare.readBytesFromUri(this, uri)?.let { bytes ->
+                    viewModel.importShareFileBytes(bytes)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
+    val context = LocalContext.current
+    val screen by viewModel.screen.collectAsState()
+    val isBack by viewModel.isBackNavigation.collectAsState()
+    val isDark by viewModel.darkTheme.collectAsState()
+    val profile by viewModel.profile.collectAsState()
+    val groups by viewModel.groups.collectAsState()
+    val groupState by viewModel.activeGroupState.collectAsState()
+    val balanceSummary by viewModel.balanceSummary.collectAsState()
+    val presentIds by viewModel.presentMemberIds.collectAsState()
+    val nearbyState by viewModel.nearbyState.collectAsState()
+    val syncSheet by viewModel.syncSheet.collectAsState()
+    val toast by viewModel.toast.collectAsState()
+    val pendingReceiptImageUri by viewModel.pendingReceiptImageUri.collectAsState()
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            RazdeliFileShare.readBytesFromUri(context, uri)?.let { bytes ->
+                viewModel.importShareFileBytes(bytes)
+                viewModel.closeSyncSheet()
+            }
+        }
+    }
+
+    val scanCoordinator = remember(context) { ReceiptScanCoordinator(context) }
+    var quickCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    val quickCameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { ok ->
+        val uri = quickCaptureUri
+        if (ok && uri != null) {
+            viewModel.openSharedReceiptImage(uri)
+        }
+    }
+    val quickGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.openSharedReceiptImage(uri)
+        }
+    }
+
+    BackHandler(enabled = screen !is AppScreen.Home && screen !is AppScreen.Onboarding) {
+        viewModel.navigateTo(AppScreen.Home, back = true)
+    }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = screen,
+            transitionSpec = {
+                val springSpec = spring<IntOffset>(
+                    dampingRatio = 0.88f,
+                    stiffness = Spring.StiffnessMediumLow,
+                )
+                if (isBack) {
+                    (slideInHorizontally(springSpec) { -it / 4 } + fadeIn()) togetherWith
+                        (slideOutHorizontally(springSpec) { it } + fadeOut())
+                } else {
+                    (slideInHorizontally(springSpec) { it } + fadeIn()) togetherWith
+                        (slideOutHorizontally(springSpec) { -it / 4 } + fadeOut())
+                }
+            },
+            label = "screenTransition",
+        ) { current ->
+            when (current) {
+                AppScreen.Onboarding -> OnboardingScreen(
+                    onStart = { name, colorHex, groupName, withDemo ->
+                        viewModel.completeOnboarding(name, colorHex, groupName, withDemo)
+                    },
+                    onJoinFriendRoom = { name, colorHex ->
+                        viewModel.joinFriendRoomFromOnboarding(name, colorHex)
+                    },
+                )
+
+                AppScreen.Home -> HomeScreen(
+                    profile = profile,
+                    groups = groups,
+                    groupState = groupState,
+                    balanceSummary = balanceSummary,
+                    presentMemberIds = presentIds,
+                    isDarkTheme = isDark,
+                    nearbyPeersCount = nearbyState.connectedPeers.size,
+                    onToggleTheme = viewModel::toggleTheme,
+                    onTogglePresence = viewModel::togglePresence,
+                    onSelectGroup = viewModel::selectGroup,
+                    onCreateGroup = viewModel::createNewGroup,
+                    onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
+                    onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
+                    onQuickScanCamera = {
+                        val uri = scanCoordinator.createCaptureUri()
+                        quickCaptureUri = uri
+                        quickCameraLauncher.launch(uri)
+                    },
+                    onQuickPickGallery = {
+                        quickGalleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onOpenManualReceipt = { viewModel.navigateTo(AppScreen.AddReceipt(startManual = true), back = false) },
+                    onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
+                    onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
+                    onAddMember = viewModel::addManualMember,
+                )
+
+                is AppScreen.ReceiptDetail -> ReceiptDetailScreen(
+                    receiptId = current.receiptId,
+                    myMemberId = profile?.memberId,
+                    myDisplayName = profile?.displayName ?: "вы",
+                    groupState = groupState,
+                    balanceSummary = balanceSummary,
+                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                    onToggleShareForMember = { itemId, memberId ->
+                        viewModel.toggleShareForMember(current.receiptId, itemId, memberId)
+                    },
+                    onSplitSingleItemEvenly = { itemId ->
+                        viewModel.splitSingleItemEvenly(current.receiptId, itemId)
+                    },
+                    onAdjustShare = { itemId, memberId, delta ->
+                        viewModel.adjustShare(current.receiptId, itemId, memberId, delta)
+                    },
+                    onSplitUnassigned = { viewModel.splitUnassigned(current.receiptId) },
+                    onToggleAdjustmentMode = { adjId -> viewModel.toggleAdjustmentMode(current.receiptId, adjId) },
+                    onOpenSyncHost = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
+                    onOpenSyncGuest = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
+                )
+
+                is AppScreen.AddReceipt -> AddReceiptScreen(
+                    myMemberId = profile?.memberId,
+                    groupState = groupState,
+                    startManual = current.startManual,
+                    initialImageUri = pendingReceiptImageUri,
+                    onConsumeInitialImage = viewModel::consumePendingReceiptImage,
+                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                    onSave = viewModel::saveReceipt,
+                )
+
+                AppScreen.Settle -> SettleScreen(
+                    groupState = groupState,
+                    balanceSummary = balanceSummary,
+                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                    onRecordTransfer = viewModel::recordSettlement,
+                )
+            }
+        }
+
+        DynamicIslandToast(
+            message = toast ?: nearbyState.lastMessage?.takeIf { syncSheet == null && nearbyState.connectedPeers.isNotEmpty() },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 10.dp),
+        )
+    }
+
+    val currentSheet = syncSheet
+    if (currentSheet != null) {
+        SyncBottomSheet(
+            sheetState = currentSheet,
+            groupName = groupState?.name.orEmpty(),
+            myDisplayName = profile?.displayName ?: "вы",
+            nearbyState = nearbyState,
+            onDismiss = viewModel::closeSyncSheet,
+            onSelectTab = { viewModel.updateSyncSheet(tab = it) },
+            onSelectRole = { viewModel.updateSyncSheet(role = it) },
+            onStartHost = viewModel::startHostingNearby,
+            onStartDiscover = viewModel::startDiscoveringNearby,
+            onConnectRoom = viewModel::connectToNearbyRoom,
+            onStopNearby = viewModel::stopNearby,
+            onExportFile = {
+                viewModel.exportActiveGroupBytes()?.let { (name, bytes) ->
+                    RazdeliFileShare.shareBundleFile(context, name, bytes)
+                }
+            },
+            onImportFileRequested = {
+                filePicker.launch(arrayOf("application/octet-stream", "*/*"))
+            },
+        )
+    }
 }

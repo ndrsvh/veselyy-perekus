@@ -18,6 +18,7 @@ android {
   buildTypes {
     release {
       isMinifyEnabled = false
+      signingConfig = signingConfigs.getByName("debug")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
   }
@@ -43,6 +44,10 @@ kotlin {
   jvmToolchain(17)
 }
 
+composeCompiler {
+  stabilityConfigurationFiles.add(layout.projectDirectory.file("compose_compiler_config.conf"))
+}
+
 dependencies {
   implementation(project(":core:domain"))
 
@@ -63,6 +68,11 @@ dependencies {
   implementation(libs.androidx.compose.ui)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
+  implementation(libs.androidx.compose.material.icons.extended)
+  implementation(libs.kotlinx.serialization.cbor)
+  implementation(libs.play.services.nearby)
+  implementation(libs.mlkit.barcode.scanning)
+  implementation(libs.onnxruntime.android)
   // Tooling
   debugImplementation(libs.androidx.compose.ui.tooling)
   // Instrumented tests
