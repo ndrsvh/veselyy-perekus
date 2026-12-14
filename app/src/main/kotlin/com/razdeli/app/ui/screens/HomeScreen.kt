@@ -37,16 +37,29 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FloatingToolbarDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -94,7 +107,7 @@ private val DAY_FMT = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue() = SimpleDateFormat("d MMM", Locale.forLanguageTag("ru"))
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(
     profile: LocalProfile?,
@@ -258,115 +271,57 @@ fun HomeScreen(
                 )
         )
 
-        // Material 3 Expressive Floating Toolbar + Primary Camera FAB
+        // Официальный Google Material 3 Expressive HorizontalFloatingToolbar + ExtendedFAB
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Плавающая тональная панель инструментов (Галерея, Вручную, Рядом)
-            Row(
-                modifier = Modifier
-                    .height(58.dp)
-                    .shadow(
-                        elevation = if (colors.isDark) 20.dp else 12.dp,
-                        shape = CircleShape,
-                        ambientColor = Color.Black.copy(alpha = 0.45f),
-                        spotColor = Color.Black.copy(alpha = 0.45f),
-                    )
-                    .clip(CircleShape)
-                    .background(colors.glassPill)
-                    .glassBorder(CircleShape)
-                    .padding(horizontal = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            HorizontalFloatingToolbar(
+                expanded = true,
+                colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .appleClickable(pressedScale = 0.92f, haptic = true, onClick = onQuickPickGallery),
-                    contentAlignment = Alignment.Center,
-                ) {
+                IconButton(onClick = onQuickPickGallery) {
                     Icon(
                         imageVector = Icons.Rounded.PhotoLibrary,
                         contentDescription = "Скриншот из галереи",
-                        tint = colors.text,
-                        modifier = Modifier.size(20.dp),
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .appleClickable(pressedScale = 0.92f, haptic = true, onClick = onOpenManualReceipt),
-                    contentAlignment = Alignment.Center,
-                ) {
+                IconButton(onClick = onOpenManualReceipt) {
                     Icon(
                         imageVector = Icons.Rounded.EditNote,
                         contentDescription = "Ввести вручную",
-                        tint = colors.text,
-                        modifier = Modifier.size(22.dp),
                     )
                 }
-
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(if (nearbyPeersCount > 0) colors.accentSoft else colors.surface2)
-                        .appleClickable(pressedScale = 0.92f, haptic = true, onClick = onOpenSync),
-                    contentAlignment = Alignment.Center,
-                ) {
+                IconButton(onClick = onOpenSync) {
                     Icon(
                         imageVector = Icons.Rounded.WifiTethering,
                         contentDescription = "Комната рядом",
-                        tint = if (nearbyPeersCount > 0) colors.accent else colors.text,
-                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
-            // Главная Expressive Camera FAB-капсула (Фотографирование — приоритет №1)
-            val fabShape = RoundedCornerShape(22.dp)
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(58.dp)
-                    .shadow(
-                        elevation = 16.dp,
-                        shape = fabShape,
-                        ambientColor = colors.accent.copy(alpha = 0.4f),
-                        spotColor = colors.accent.copy(alpha = 0.4f),
+            ExtendedFloatingActionButton(
+                onClick = onQuickScanCamera,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(20.dp),
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.PhotoCamera,
+                        contentDescription = null,
                     )
-                    .clip(fabShape)
-                    .background(colors.ctaBg)
-                    .appleClickable(pressedScale = 0.95f, haptic = true, onClick = onQuickScanCamera),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PhotoCamera,
-                    contentDescription = null,
-                    tint = colors.ctaText,
-                    modifier = Modifier.size(21.dp),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Снять чек",
-                    color = colors.ctaText,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.2).sp,
-                )
-            }
+                },
+                text = {
+                    Text(
+                        text = "Снять чек",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                },
+            )
         }
     }
 
@@ -671,70 +626,51 @@ private fun HomeTopBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(if (localAiReady) colors.accentSoft else colors.surface2)
-                        .glassBorder(
-                            CircleShape,
-                            width = 0.5.dp,
-                            accentGlow = if (localAiReady) colors.accent else null,
-                        )
-                        .appleClickable(haptic = true, onClick = onOpenAiSheet),
-                    contentAlignment = Alignment.Center,
+                val scheme = MaterialTheme.colorScheme
+                FilledTonalIconButton(
+                    onClick = onOpenAiSheet,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = if (localAiReady) scheme.primaryContainer else scheme.surfaceContainerHigh,
+                        contentColor = if (localAiReady) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = "Локальный ИИ",
-                        tint = if (localAiReady) colors.accent else colors.text2,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .glassBorder(CircleShape, width = 0.5.dp)
-                        .appleClickable(haptic = true, onClick = onToggleTheme),
-                    contentAlignment = Alignment.Center,
+                FilledTonalIconButton(
+                    onClick = onToggleTheme,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurfaceVariant,
+                    ),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                         contentDescription = "Тема",
-                        tint = colors.text2,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
-                Row(
-                    modifier = Modifier
-                        .height(34.dp)
-                        .clip(CircleShape)
-                        .background(if (nearbyPeersCount > 0) colors.accentSoft else colors.surface2)
-                        .glassBorder(
-                            CircleShape,
-                            width = 0.6.dp,
-                            accentGlow = if (nearbyPeersCount > 0) colors.accent else null,
-                        )
-                        .appleClickable(haptic = true, onClick = onOpenSync)
-                        .padding(horizontal = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FilledTonalButton(
+                    onClick = onOpenSync,
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.height(40.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.WifiTethering,
                         contentDescription = null,
-                        tint = if (nearbyPeersCount > 0) colors.accent else colors.text,
-                        modifier = Modifier.size(15.dp),
+                        modifier = Modifier.size(18.dp),
                     )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (nearbyPeersCount > 0) "Рядом ($nearbyPeersCount)" else "Рядом",
-                        color = if (nearbyPeersCount > 0) colors.accent else colors.text,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
             }
@@ -753,54 +689,34 @@ private fun TurnHeroCard(
     presentMemberIds: Set<String>,
     onTogglePresence: (String) -> Unit,
 ) {
-    val colors = LocalRazdeliColors.current
-    val glowColor by animateColorAsState(
-        targetValue = parseHexColor(suggestedMember.avatarColorHex),
-        animationSpec = tween(420),
-        label = "turnGlow",
-    )
+    val scheme = MaterialTheme.colorScheme
     val cardShape = RoundedCornerShape(32.dp)
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(cardShape)
-            .background(colors.surface1)
-            .glassBorder(cardShape)
+    // Фирменная тональная hero-карточка Material You (primaryContainer / onPrimaryContainer)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = cardShape,
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            glowColor.copy(alpha = if (colors.isDark) 0.25f else 0.14f),
-                            Color.Transparent,
-                        )
-                    )
-                )
-        )
-
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(22.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(glowColor)
+                Icon(
+                    imageVector = Icons.Rounded.Payments,
+                    contentDescription = null,
+                    tint = scheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    modifier = Modifier.size(18.dp),
                 )
                 Text(
                     text = "Сегодня очередь платить",
-                    color = colors.text2,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
                 )
             }
 
@@ -811,21 +727,19 @@ private fun TurnHeroCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     MemberAvatar(
                         name = suggestedMember.displayName,
                         colorHex = suggestedMember.avatarColorHex,
-                        size = 46.dp,
+                        size = 54.dp,
                     )
                     Column {
                         Text(
                             text = suggestedMember.displayName,
-                            color = colors.text,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.8).sp,
+                            style = MaterialTheme.typography.headlineLarge,
+                            color = scheme.onPrimaryContainer,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -835,8 +749,8 @@ private fun TurnHeroCard(
                             } else {
                                 "Все в расчёте"
                             },
-                            color = colors.text2,
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
                             maxLines = 1,
                         )
                     }
@@ -845,60 +759,65 @@ private fun TurnHeroCard(
                 FormattedMoneyText(
                     minor = suggestedBalance,
                     withSign = true,
-                    fontSize = 23.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (suggestedBalance < 0L) colors.neg else colors.pos,
+                    color = scheme.onPrimaryContainer,
                 )
             }
 
-            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = scheme.onPrimaryContainer.copy(alpha = 0.14f),
+            )
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = "За столом",
-                    color = colors.text3,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = scheme.onPrimaryContainer.copy(alpha = 0.72f),
                     modifier = Modifier.padding(end = 2.dp),
                 )
                 members.forEach { member ->
                     val on = member.memberId in presentMemberIds
-                    Row(
-                        modifier = Modifier
-                            .height(29.dp)
-                            .clip(CircleShape)
-                            .background(if (on) colors.surface2 else Color.Transparent)
-                            .border(
-                                width = 0.6.dp,
-                                color = if (on) colors.hairlineStrong else colors.hairline,
-                                shape = CircleShape,
+                    FilterChip(
+                        selected = on,
+                        onClick = { onTogglePresence(member.memberId) },
+                        label = {
+                            Text(
+                                text = member.displayName,
+                                style = MaterialTheme.typography.labelMedium,
                             )
-                            .appleClickable(pressedScale = 0.94f, haptic = true) {
-                                onTogglePresence(member.memberId)
+                        },
+                        leadingIcon = if (on) {
+                            {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
-                            .padding(horizontal = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(parseHexColor(member.avatarColorHex))
-                        )
-                        Text(
-                            text = member.displayName,
-                            color = if (on) colors.text else colors.text3,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                        } else null,
+                        shape = CircleShape,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = scheme.surface.copy(alpha = 0.92f),
+                            selectedLabelColor = scheme.onSurface,
+                            selectedLeadingIconColor = scheme.primary,
+                            containerColor = Color.Transparent,
+                            labelColor = scheme.onPrimaryContainer.copy(alpha = 0.72f),
+                        ),
+                        border = FilterChipDefaults.filterChipBorder(
+                            enabled = true,
+                            selected = on,
+                            borderColor = scheme.onPrimaryContainer.copy(alpha = 0.28f),
+                            selectedBorderColor = Color.Transparent,
+                        ),
+                    )
                 }
             }
         }
@@ -927,44 +846,35 @@ private fun BalancesCardSection(
         ) {
             Text(
                 text = "Баланс группы",
-                color = colors.text2,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
             )
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .appleClickable(haptic = true, onClick = onAddMemberClick),
-                    contentAlignment = Alignment.Center,
+                FilledTonalIconButton(
+                    onClick = onAddMemberClick,
+                    modifier = Modifier.size(34.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PersonAdd,
                         contentDescription = "Добавить друга",
-                        tint = colors.text2,
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                Row(
-                    modifier = Modifier.appleClickable(onClick = onOpenSettle),
-                    verticalAlignment = Alignment.CenterVertically,
+                TextButton(
+                    onClick = onOpenSettle,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 ) {
                     Text(
                         text = "Закрыть долги",
-                        color = colors.accent,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.labelLarge,
                     )
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(16.dp),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -1073,9 +983,8 @@ private fun ReceiptsCardSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = "Недавние чеки",
-            color = colors.text2,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 6.dp),
         )
 

@@ -2,7 +2,9 @@ package com.razdeli.app.ui.theme
 
 import android.os.Build
 import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -12,62 +14,73 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
-private val FallbackDarkScheme = darkColorScheme(
-    primary = Color(0xFFB5C4FF),
-    onPrimary = Color(0xFF0E2578),
-    primaryContainer = Color(0xFF2B3E90),
-    onPrimaryContainer = Color(0xFFDCE1FF),
-    secondary = Color(0xFFC1C5DD),
-    onSecondary = Color(0xFF2B3042),
-    secondaryContainer = Color(0xFF414659),
-    onSecondaryContainer = Color(0xFFDDE1F9),
-    tertiary = Color(0xFFE3BADA),
-    onTertiary = Color(0xFF43273F),
-    tertiaryContainer = Color(0xFF5B3D57),
-    onTertiaryContainer = Color(0xFFFFD7F5),
-    background = Color(0xFF111318),
-    onBackground = Color(0xFFE2E2E9),
-    surface = Color(0xFF111318),
-    onSurface = Color(0xFFE2E2E9),
-    surfaceVariant = Color(0xFF45464F),
-    onSurfaceVariant = Color(0xFFC5C6D0),
-    surfaceContainerLowest = Color(0xFF0C0E13),
-    surfaceContainerLow = Color(0xFF1A1B21),
-    surfaceContainer = Color(0xFF1E1F25),
-    surfaceContainerHigh = Color(0xFF282A30),
-    surfaceContainerHighest = Color(0xFF33353B),
-    outline = Color(0xFF8F909A),
-    outlineVariant = Color(0xFF45464F),
-    error = Color(0xFFFFB4AB),
+// Официальная палитра Google Material You (Pixel Blue / Cornflower) как фоллбэк до Android 12
+private val GoogleDarkScheme = darkColorScheme(
+    primary = Color(0xFFA8C7FA),
+    onPrimary = Color(0xFF062E6F),
+    primaryContainer = Color(0xFF0842A0),
+    onPrimaryContainer = Color(0xFFD3E3FD),
+    secondary = Color(0xFFC2E7FF),
+    onSecondary = Color(0xFF003355),
+    secondaryContainer = Color(0xFF004A77),
+    onSecondaryContainer = Color(0xFFC2E7FF),
+    tertiary = Color(0xFFC4EED0),
+    onTertiary = Color(0xFF0A3818),
+    tertiaryContainer = Color(0xFF0F5223),
+    onTertiaryContainer = Color(0xFFC4EED0),
+    background = Color(0xFF131314),
+    onBackground = Color(0xFFE3E3E3),
+    surface = Color(0xFF131314),
+    onSurface = Color(0xFFE3E3E3),
+    surfaceVariant = Color(0xFF444746),
+    onSurfaceVariant = Color(0xFFC4C7C5),
+    surfaceContainerLowest = Color(0xFF0E0E0E),
+    surfaceContainerLow = Color(0xFF1B1B1D),
+    surfaceContainer = Color(0xFF1E1F20),
+    surfaceContainerHigh = Color(0xFF282A2C),
+    surfaceContainerHighest = Color(0xFF333537),
+    outline = Color(0xFF8E918F),
+    outlineVariant = Color(0xFF444746),
+    inverseSurface = Color(0xFFE3E3E3),
+    inverseOnSurface = Color(0xFF303030),
+    error = Color(0xFFF2B8B5),
+    onError = Color(0xFF601410),
+    errorContainer = Color(0xFF8C1D18),
+    onErrorContainer = Color(0xFFF9DEDC),
 )
 
-private val FallbackLightScheme = lightColorScheme(
-    primary = Color(0xFF3D52B3),
+private val GoogleLightScheme = lightColorScheme(
+    primary = Color(0xFF0B57D0),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFDCE1FF),
-    onPrimaryContainer = Color(0xFF001453),
-    secondary = Color(0xFF595E72),
+    primaryContainer = Color(0xFFD3E3FD),
+    onPrimaryContainer = Color(0xFF041E49),
+    secondary = Color(0xFF00639B),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFDDE1F9),
-    onSecondaryContainer = Color(0xFF161B2C),
-    tertiary = Color(0xFF745470),
+    secondaryContainer = Color(0xFFC2E7FF),
+    onSecondaryContainer = Color(0xFF001D35),
+    tertiary = Color(0xFF146C2E),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFD7F5),
-    onTertiaryContainer = Color(0xFF2B122A),
-    background = Color(0xFFFAF8FF),
-    onBackground = Color(0xFF1A1B21),
-    surface = Color(0xFFFAF8FF),
-    onSurface = Color(0xFF1A1B21),
-    surfaceVariant = Color(0xFFE2E1EC),
-    onSurfaceVariant = Color(0xFF45464F),
+    tertiaryContainer = Color(0xFFC4EED0),
+    onTertiaryContainer = Color(0xFF072711),
+    background = Color(0xFFF8F9FA),
+    onBackground = Color(0xFF1F1F1F),
+    surface = Color(0xFFF8F9FA),
+    onSurface = Color(0xFF1F1F1F),
+    surfaceVariant = Color(0xFFE1E3E1),
+    onSurfaceVariant = Color(0xFF444746),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF3F3FA),
-    surfaceContainer = Color(0xFFEDEDFA),
-    surfaceContainerHigh = Color(0xFFE7E7F1),
-    surfaceContainerHighest = Color(0xFFE2E2EC),
-    outline = Color(0xFF757680),
-    outlineVariant = Color(0xFFC5C6D0),
-    error = Color(0xFFBA1A1A),
+    surfaceContainerLow = Color(0xFFF0F4F9),
+    surfaceContainer = Color(0xFFE9EEF6),
+    surfaceContainerHigh = Color(0xFFE3E8F0),
+    surfaceContainerHighest = Color(0xFFDDE3EA),
+    outline = Color(0xFF747775),
+    outlineVariant = Color(0xFFC4C7C5),
+    inverseSurface = Color(0xFF303030),
+    inverseOnSurface = Color(0xFFF2F2F2),
+    error = Color(0xFFB3261E),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFF9DEDC),
+    onErrorContainer = Color(0xFF410E0B),
 )
 
 private fun ColorScheme.toRazdeliColors(darkTheme: Boolean): RazdeliColors = RazdeliColors(
@@ -77,26 +90,27 @@ private fun ColorScheme.toRazdeliColors(darkTheme: Boolean): RazdeliColors = Raz
     surface2 = surfaceContainerHigh,
     surface3 = surfaceContainerHighest,
     glassPill = surfaceContainerHigh,
-    hairline = outlineVariant.copy(alpha = if (darkTheme) 0.35f else 0.45f),
-    hairlineStrong = outline.copy(alpha = if (darkTheme) 0.45f else 0.35f),
+    hairline = outlineVariant.copy(alpha = if (darkTheme) 0.40f else 0.55f),
+    hairlineStrong = outline.copy(alpha = if (darkTheme) 0.50f else 0.40f),
     specular = Color.Transparent,
     text = onSurface,
     text2 = onSurfaceVariant,
-    text3 = onSurfaceVariant.copy(alpha = 0.68f),
+    text3 = onSurfaceVariant.copy(alpha = 0.72f),
     ctaBg = primary,
     ctaText = onPrimary,
     accent = primary,
     accentOnContainer = onPrimaryContainer,
     accentSoft = primaryContainer,
-    accentRing = primary.copy(alpha = 0.55f),
-    pos = if (darkTheme) Color(0xFF7CE8A5) else Color(0xFF148545),
-    posSoft = if (darkTheme) Color(0xFF163825) else Color(0xFFD9F6E4),
-    neg = if (darkTheme) Color(0xFFFF897D) else Color(0xFFBA1A1A),
-    negSoft = if (darkTheme) Color(0xFF441B19) else Color(0xFFFFDAD6),
-    warn = if (darkTheme) Color(0xFFFFCE67) else Color(0xFF9A5B00),
-    warnSoft = if (darkTheme) Color(0xFF3E2E10) else Color(0xFFFFEBC2),
+    accentRing = primary.copy(alpha = 0.45f),
+    pos = if (darkTheme) Color(0xFF6DD58C) else Color(0xFF146C2E),
+    posSoft = if (darkTheme) Color(0xFF0F3D1E) else Color(0xFFC4EED0),
+    neg = if (darkTheme) Color(0xFFF28B82) else Color(0xFFB3261E),
+    negSoft = if (darkTheme) Color(0xFF4D1A17) else Color(0xFFF9DEDC),
+    warn = if (darkTheme) Color(0xFFFDD663) else Color(0xFF8A4F00),
+    warnSoft = if (darkTheme) Color(0xFF3E2D0B) else Color(0xFFFFEFC7),
 )
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RazdeliTheme(
     darkTheme: Boolean = true,
@@ -108,15 +122,16 @@ fun RazdeliTheme(
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> FallbackDarkScheme
-        else -> FallbackLightScheme
+        darkTheme -> GoogleDarkScheme
+        else -> GoogleLightScheme
     }
 
     val razdeliColors = materialScheme.toRazdeliColors(darkTheme)
 
     CompositionLocalProvider(LocalRazdeliColors provides razdeliColors) {
-        MaterialTheme(
+        MaterialExpressiveTheme(
             colorScheme = materialScheme,
+            motionScheme = MotionScheme.expressive(),
             typography = Typography,
             content = content,
         )

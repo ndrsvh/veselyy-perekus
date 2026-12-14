@@ -29,18 +29,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,6 +95,7 @@ private data class DraftLine(
     val rublesText: String = "",
 )
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AddReceiptScreen(
     myMemberId: String?,
@@ -211,29 +223,25 @@ fun AddReceiptScreen(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.glassPill)
-                .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(colors.surface2)
-                    .border(0.5.dp, colors.hairlineStrong, CircleShape)
-                    .appleClickable(onClick = onBack),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Rounded.ArrowBackIosNew, contentDescription = "Назад", tint = colors.text, modifier = Modifier.size(15.dp))
-            }
-            Text("Новый чек", color = colors.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        }
-        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+        TopAppBar(
+            title = {
+                Text(
+                    text = "Новый чек",
+                    style = MaterialTheme.typography.titleLarge,
+                )
+            },
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Назад",
+                    )
+                }
+            },
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+            ),
+        )
 
         LazyColumn(
             contentPadding = PaddingValues(18.dp),
@@ -263,22 +271,24 @@ fun AddReceiptScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(RoundedCornerShape(22.dp))
-                                .background(colors.accentSoft)
-                                .border(1.dp, colors.accentRing, RoundedCornerShape(22.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (scanning) {
-                                CircularProgressIndicator(
-                                    color = colors.accent,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(28.dp),
+                        if (scanning) {
+                            ContainedLoadingIndicator(
+                                modifier = Modifier.size(64.dp),
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhotoCamera,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(32.dp),
                                 )
-                            } else {
-                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = colors.accent, modifier = Modifier.size(30.dp))
                             }
                         }
 
@@ -303,72 +313,55 @@ fun AddReceiptScreen(
                         )
 
                         if (!scanning) {
-                            Row(
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        val uri = coordinator.createCaptureUri()
+                                        pendingCaptureUri = uri
+                                        takePictureLauncher.launch(uri)
+                                    }.onFailure {
+                                        scanStatusNote = "Камера недоступна, выберите фото из галереи"
+                                    }
+                                },
+                                shape = RoundedCornerShape(20.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(colors.ctaBg)
-                                    .appleClickable(haptic = true) {
-                                        runCatching {
-                                            val uri = coordinator.createCaptureUri()
-                                            pendingCaptureUri = uri
-                                            takePictureLauncher.launch(uri)
-                                        }.onFailure {
-                                            scanStatusNote = "Камера недоступна — выберите фото из галереи"
-                                        }
-                                    },
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
+                                    .height(52.dp),
                             ) {
-                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, tint = colors.ctaText, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Сфотографировать чек", color = colors.ctaText, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Сфотографировать чек", style = MaterialTheme.typography.labelLarge)
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(colors.surface2)
-                                    .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                                    .appleClickable(haptic = true) {
-                                        pickPhotoLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = colors.text, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Выбрать фото или скриншот", color = colors.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(if (localModelState.isReadyAndEnabled) colors.accentSoft else colors.surface2)
-                                    .border(
-                                        width = 0.7.dp,
-                                        color = if (localModelState.isReadyAndEnabled) colors.accentRing else colors.hairline,
-                                        shape = RoundedCornerShape(15.dp),
+                            FilledTonalButton(
+                                onClick = {
+                                    pickPhotoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
-                                    .appleClickable(haptic = true, onClick = onOpenAiSheet)
-                                    .padding(horizontal = 14.dp),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically,
+                                },
+                                shape = RoundedCornerShape(20.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp),
+                            ) {
+                                Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Выбрать фото или скриншот", style = MaterialTheme.typography.labelLarge)
+                            }
+
+                            FilledTonalButton(
+                                onClick = onOpenAiSheet,
+                                shape = RoundedCornerShape(18.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.AutoAwesome,
                                     contentDescription = null,
-                                    tint = if (localModelState.isReadyAndEnabled) colors.accent else colors.text2,
-                                    modifier = Modifier.size(16.dp),
+                                    modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(7.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 val aiPillText = when (localModelState.status) {
                                     LocalModelStatus.READY -> if (localModelState.enabled) {
                                         "${localModelState.modelName} подключена (офлайн)"
@@ -379,39 +372,29 @@ fun AddReceiptScreen(
                                     LocalModelStatus.IMPORTING -> "Импорт модели: ${(localModelState.progress * 100).toInt()}%"
                                     else -> "Подключить локальную Gemma 4 (2.4 ГБ)"
                                 }
-                                Text(
-                                    text = aiPillText,
-                                    color = if (localModelState.isReadyAndEnabled) colors.accent else colors.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
+                                Text(text = aiPillText, style = MaterialTheme.typography.labelLarge)
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color.Transparent)
-                                    .appleClickable {
-                                        merchant = "Хинкальная №1"
-                                        expectedTotalMinor = 307_000L
-                                        scanStatusNote = "Демо-чек с контрольной суммой QR ФНС"
-                                        lines.clear()
-                                        lines += listOf(
-                                            DraftLine(name = "Хинкали с говядиной 6 шт", rublesText = "720"),
-                                            DraftLine(name = "Хачапури по-аджарски", rublesText = "590"),
-                                            DraftLine(name = "Салат с томатами и сыром", rublesText = "480"),
-                                            DraftLine(name = "Шашлык из курицы", rublesText = "690"),
-                                            DraftLine(name = "Лимонад тархун 1 л", rublesText = "420"),
-                                        )
-                                        adjTitle = "Сервисный сбор"
-                                        adjRublesText = "170"
-                                        scanTab = false
-                                    },
-                                contentAlignment = Alignment.Center,
+                            TextButton(
+                                onClick = {
+                                    merchant = "Хинкальная №1"
+                                    expectedTotalMinor = 307_000L
+                                    scanStatusNote = "Демо-чек с контрольной суммой QR ФНС"
+                                    lines.clear()
+                                    lines += listOf(
+                                        DraftLine(name = "Хинкали с говядиной 6 шт", rublesText = "720"),
+                                        DraftLine(name = "Хачапури по-аджарски", rublesText = "590"),
+                                        DraftLine(name = "Салат с томатами и сыром", rublesText = "480"),
+                                        DraftLine(name = "Шашлык из курицы", rublesText = "690"),
+                                        DraftLine(name = "Лимонад тархун 1 л", rublesText = "420"),
+                                    )
+                                    adjTitle = "Сервисный сбор"
+                                    adjRublesText = "170"
+                                    scanTab = false
+                                },
+                                modifier = Modifier.fillMaxWidth(),
                             ) {
-                                Text("Подставить демо-чек для проверки", color = colors.accent, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Подставить демо-чек для проверки")
                             }
                         }
                     }
@@ -534,34 +517,15 @@ fun AddReceiptScreen(
                             ) {
                                 members.forEach { m ->
                                     val selected = m.memberId == paidBy
-                                    Row(
-                                        modifier = Modifier
-                                            .height(32.dp)
-                                            .clip(CircleShape)
-                                            .background(if (selected) colors.accentSoft else colors.surface2)
-                                            .border(
-                                                width = 1.dp,
-                                                color = if (selected) colors.accentRing else colors.hairline,
-                                                shape = CircleShape,
-                                            )
-                                            .appleClickable(haptic = true) { paidBy = m.memberId }
-                                            .padding(horizontal = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(7.dp)
-                                                .clip(CircleShape)
-                                                .background(parseHexColor(m.avatarColorHex))
-                                        )
-                                        Text(
-                                            text = m.displayName,
-                                            color = if (selected) colors.text else colors.text2,
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Medium,
-                                        )
-                                    }
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = { paidBy = m.memberId },
+                                        label = { Text(m.displayName) },
+                                        leadingIcon = if (selected) {
+                                            { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                        } else null,
+                                        shape = CircleShape,
+                                    )
                                 }
                             }
                         }
@@ -671,49 +635,45 @@ fun AddReceiptScreen(
                 }
 
                 item {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(colors.ctaBg)
-                            .appleClickable(haptic = true) {
-                                val cleanItems = lines.mapNotNull { l ->
-                                    val minor = parseRublesToMinor(l.rublesText)
-                                    if (l.name.isNotBlank() && minor > 0L) {
-                                        ReceiptItemData(
-                                            itemId = l.id,
-                                            name = l.name.trim(),
-                                            quantityMillis = 1000,
-                                            totalMinor = minor,
-                                        )
-                                    } else {
-                                        null
-                                    }
-                                }
-                                if (cleanItems.isEmpty()) return@appleClickable
-                                val adjustments = if (adjMinor != 0L) {
-                                    listOf(
-                                        ReceiptAdjustmentData(
-                                            adjustmentId = UUID.randomUUID().toString(),
-                                            kind = if (adjMinor < 0L) AdjustmentKind.DISCOUNT else AdjustmentKind.DELIVERY,
-                                            title = adjTitle.trim().ifEmpty { "Доставка / сборы" },
-                                            amountMinor = adjMinor,
-                                            splitMode = SplitMode.PROPORTIONAL,
-                                        )
+                    Button(
+                        onClick = {
+                            val cleanItems = lines.mapNotNull { l ->
+                                val minor = parseRublesToMinor(l.rublesText)
+                                if (l.name.isNotBlank() && minor > 0L) {
+                                    ReceiptItemData(
+                                        itemId = l.id,
+                                        name = l.name.trim(),
+                                        quantityMillis = 1000,
+                                        totalMinor = minor,
                                     )
                                 } else {
-                                    emptyList()
+                                    null
                                 }
-                                onSave(paidBy, merchant, cleanItems, adjustments)
-                            },
-                        contentAlignment = Alignment.Center,
+                            }
+                            if (cleanItems.isEmpty()) return@Button
+                            val adjustments = if (adjMinor != 0L) {
+                                listOf(
+                                    ReceiptAdjustmentData(
+                                        adjustmentId = UUID.randomUUID().toString(),
+                                        kind = if (adjMinor < 0L) AdjustmentKind.DISCOUNT else AdjustmentKind.DELIVERY,
+                                        title = adjTitle.trim().ifEmpty { "Доставка / сборы" },
+                                        amountMinor = adjMinor,
+                                        splitMode = SplitMode.PROPORTIONAL,
+                                    )
+                                )
+                            } else {
+                                emptyList()
+                            }
+                            onSave(paidBy, merchant, cleanItems, adjustments)
+                        },
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
                     ) {
                         Text(
                             text = "Сохранить и раздать рядом",
-                            color = colors.ctaText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleSmall,
                         )
                     }
                     Spacer(modifier = Modifier.height(12.dp))

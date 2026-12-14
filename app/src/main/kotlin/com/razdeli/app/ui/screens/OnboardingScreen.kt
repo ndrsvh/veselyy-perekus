@@ -20,6 +20,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -171,63 +175,34 @@ fun OnboardingScreen(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
+                Button(
+                    onClick = { onStart(name.ifBlank { "Андрей" }, selectedColor, groupName, true) },
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.ctaBg)
-                        .clickable {
-                            onStart(name.ifBlank { "Андрей" }, selectedColor, groupName, true)
-                        },
-                    contentAlignment = Alignment.Center,
+                        .height(54.dp),
                 ) {
-                    Text(
-                        text = "Попробовать с демо-чеками",
-                        color = colors.ctaText,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Text("Попробовать с демо-чеками", style = MaterialTheme.typography.titleSmall)
                 }
 
-                Box(
+                FilledTonalButton(
+                    onClick = { onJoinFriendRoom(name.ifBlank { "Участник" }, selectedColor) },
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.accentSoft)
-                        .border(0.8.dp, colors.accentRing, RoundedCornerShape(18.dp))
-                        .clickable {
-                            onJoinFriendRoom(name.ifBlank { "Участник" }, selectedColor)
-                        },
-                    contentAlignment = Alignment.Center,
+                        .height(52.dp),
                 ) {
-                    Text(
-                        text = "Подключиться к комнате друга",
-                        color = colors.accent,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Text("Подключиться к комнате друга", style = MaterialTheme.typography.titleSmall)
                 }
 
-                Box(
+                OutlinedButton(
+                    onClick = { onStart(name.ifBlank { "Андрей" }, selectedColor, groupName, false) },
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.surface2)
-                        .border(0.5.dp, colors.hairline, RoundedCornerShape(18.dp))
-                        .clickable {
-                            onStart(name.ifBlank { "Андрей" }, selectedColor, groupName, false)
-                        },
-                    contentAlignment = Alignment.Center,
+                        .height(52.dp),
                 ) {
-                    Text(
-                        text = "Начать с пустой группы",
-                        color = colors.text,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
+                    Text("Начать с пустой группы", style = MaterialTheme.typography.titleSmall)
                 }
             }
         }

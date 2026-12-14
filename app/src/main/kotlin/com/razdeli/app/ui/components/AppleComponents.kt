@@ -5,7 +5,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -17,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,23 +24,29 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -49,16 +55,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import kotlin.math.PI
-import kotlin.math.sin
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
@@ -75,10 +76,11 @@ import com.razdeli.app.ui.theme.LocalRazdeliColors
 import kotlin.math.abs
 
 /**
- * Пружинный тактильный клик в стиле Apple: мягкое сжатие при нажатии + лёгкий haptic.
+ * Тактильный клик в стиле Google Material 3 Expressive:
+ * нативный Android Material Ripple + лёгкий пружинный отклик.
  */
 fun Modifier.appleClickable(
-    pressedScale: Float = 0.965f,
+    pressedScale: Float = 0.98f,
     haptic: Boolean = false,
     onClick: () -> Unit,
 ): Modifier = composed {
@@ -88,10 +90,10 @@ fun Modifier.appleClickable(
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
+            dampingRatio = 0.75f,
             stiffness = Spring.StiffnessMedium,
         ),
-        label = "applePressScale",
+        label = "m3PressScale",
     )
     this
         .graphicsLayer {
@@ -100,7 +102,7 @@ fun Modifier.appleClickable(
         }
         .clickable(
             interactionSource = interaction,
-            indication = null,
+            indication = LocalIndication.current,
             onClick = {
                 if (haptic) hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
@@ -124,8 +126,8 @@ fun expressiveListItemShape(index: Int, totalCount: Int): RoundedCornerShape {
 }
 
 /**
- * Тональная обводка Material 3: в Expressive разделение строится поверхностями,
- * тонкий контур рисуется только для активного акцента.
+ * В Material 3 Expressive разделение строится тональными поверхностями (surfaceContainer*),
+ * обводка рисуется только для явно выделенного акцента.
  */
 @Composable
 fun Modifier.glassBorder(
@@ -140,7 +142,7 @@ fun Modifier.glassBorder(
     }
 }
 
-fun parseHexColor(hex: String, fallback: Color = Color(0xFF5E6AD2)): Color {
+fun parseHexColor(hex: String, fallback: Color = Color(0xFF0B57D0)): Color {
     val clean = hex.removePrefix("#")
     return runCatching {
         when (clean.length) {
@@ -162,34 +164,46 @@ fun memberInitials(name: String): String {
     }
 }
 
+/**
+ * Фирменный аватар Google Material 3 Expressive (Android 16):
+ * органическая геометрическая форма из MaterialShapes (Cookie, Clover, SoftBurst, Sunny, Gem),
+ * чистая плоская заливка без глянца и обводок.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MemberAvatar(
     name: String,
     colorHex: String,
-    size: Dp = 36.dp,
+    size: Dp = 40.dp,
     modifier: Modifier = Modifier,
 ) {
     val bg = remember(colorHex) { parseHexColor(colorHex) }
-    val corner = (size.value * 0.34f).dp
-    val fontSize = (size.value * 0.35f).sp
+    val fontSize = (size.value * 0.34f).sp
     val initials = remember(name) { memberInitials(name) }
-    val shape = remember(corner) { RoundedCornerShape(corner) }
+    val polygon = remember(name) {
+        val shapes = listOf(
+            MaterialShapes.Cookie9Sided,
+            MaterialShapes.Clover4Leaf,
+            MaterialShapes.SoftBurst,
+            MaterialShapes.Cookie6Sided,
+            MaterialShapes.Sunny,
+            MaterialShapes.Gem,
+        )
+        shapes[abs(name.hashCode()) % shapes.size]
+    }
+    val shape = polygon.toShape()
+
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(bg.copy(alpha = 0.96f), bg.copy(alpha = 0.80f))
-                )
-            )
-            .border(0.6.dp, Color.White.copy(alpha = 0.28f), shape),
+            .background(bg),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = initials,
             color = Color.White,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Bold,
             fontSize = fontSize,
             maxLines = 1,
         )
@@ -214,8 +228,7 @@ private fun formatRublesIntegerFast(rubles: Long): String {
 }
 
 /**
- * Рендерит сумму в копейках в эстетике Apple Wallet:
- * табличные цифры (tnum) + приглушённые уменьшенные копейки и знак рубля.
+ * Рендерит сумму в копейках с табличными цифрами (tnum) и приглушёнными копейками.
  */
 @Composable
 fun FormattedMoneyText(
@@ -224,13 +237,13 @@ fun FormattedMoneyText(
     withSign: Boolean = false,
     fontSize: TextUnit = 15.sp,
     fontWeight: FontWeight = FontWeight.SemiBold,
-    color: Color = LocalRazdeliColors.current.text,
+    color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val annotated = remember(minor, withSign, fontSize, color) {
         buildAnnotatedString {
             if (minor == 0L) {
                 append("0")
-                withStyle(SpanStyle(fontSize = fontSize * 0.78f, color = color.copy(alpha = 0.72f))) {
+                withStyle(SpanStyle(fontSize = fontSize * 0.78f, color = color.copy(alpha = 0.75f))) {
                     append("\u00A0₽")
                 }
             } else {
@@ -242,13 +255,13 @@ fun FormattedMoneyText(
                 if (neg) append('−') else if (withSign) append('+')
                 append(rubStr)
                 if (kopecks != 0L) {
-                    withStyle(SpanStyle(fontSize = fontSize * 0.72f, color = color.copy(alpha = 0.65f))) {
+                    withStyle(SpanStyle(fontSize = fontSize * 0.72f, color = color.copy(alpha = 0.70f))) {
                         append(',')
                         if (kopecks < 10L) append('0')
                         append(kopecks.toString())
                     }
                 }
-                withStyle(SpanStyle(fontSize = fontSize * 0.78f, color = color.copy(alpha = 0.72f))) {
+                withStyle(SpanStyle(fontSize = fontSize * 0.78f, color = color.copy(alpha = 0.75f))) {
                     append("\u00A0₽")
                 }
             }
@@ -262,13 +275,16 @@ fun FormattedMoneyText(
         style = TextStyle(
             fontSize = fontSize,
             fontWeight = fontWeight,
-            letterSpacing = (-0.4).sp,
+            letterSpacing = (-0.3).sp,
             fontFeatureSettings = "tnum",
         ),
         maxLines = 1,
     )
 }
 
+/**
+ * Нативный Material 3 SingleChoiceSegmentedButtonRow (вместо iOS segmented pill).
+ */
 @Composable
 fun AppleSegmentedControl(
     leftLabel: String,
@@ -277,87 +293,50 @@ fun AppleSegmentedControl(
     onSelectRight: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = LocalRazdeliColors.current
     val haptic = LocalHapticFeedback.current
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface2)
-            .border(0.5.dp, colors.hairline, RoundedCornerShape(12.dp))
-            .padding(3.dp),
+    SingleChoiceSegmentedButtonRow(
+        modifier = modifier.fillMaxWidth(),
     ) {
-        val halfWidth = maxWidth / 2
-        val thumbOffset by animateDpAsState(
-            targetValue = if (selectedRight) halfWidth else 0.dp,
-            animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
-            label = "segThumb",
-        )
-
-        Box(
-            modifier = Modifier
-                .offset(x = thumbOffset)
-                .width(halfWidth)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(9.dp))
-                .background(colors.surface1)
-                .glassBorder(RoundedCornerShape(9.dp), width = 0.5.dp),
-        )
-
-        Row(modifier = Modifier.fillMaxSize()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            if (selectedRight) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectRight(false)
-                            }
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+        SegmentedButton(
+            selected = !selectedRight,
+            onClick = {
+                if (selectedRight) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectRight(false)
+                }
+            },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            label = {
                 Text(
                     text = leftLabel,
-                    color = if (!selectedRight) colors.text else colors.text2,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {
-                            if (!selectedRight) {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSelectRight(true)
-                            }
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+            },
+        )
+        SegmentedButton(
+            selected = selectedRight,
+            onClick = {
+                if (!selectedRight) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectRight(true)
+                }
+            },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            label = {
                 Text(
                     text = rightLabel,
-                    color = if (selectedRight) colors.text else colors.text2,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            }
-        }
+            },
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun StatusRingIcon(
     doneCount: Int,
@@ -365,60 +344,39 @@ fun StatusRingIcon(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRazdeliColors.current
+    val scheme = MaterialTheme.colorScheme
     val isComplete = totalCount > 0 && doneCount >= totalCount
+    val badgeShape = MaterialShapes.Cookie6Sided.toShape()
 
     Box(
         modifier = modifier
-            .size(34.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(colors.surface2),
+            .size(40.dp)
+            .clip(if (isComplete) badgeShape else CircleShape)
+            .background(if (isComplete) colors.posSoft else scheme.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         if (isComplete) {
-            Box(
-                modifier = Modifier
-                    .size(20.dp)
-                    .clip(CircleShape)
-                    .background(colors.posSoft)
-                    .border(1.3.dp, colors.pos, CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Check,
-                    contentDescription = null,
-                    tint = colors.pos,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.pos,
+                modifier = Modifier.size(20.dp),
+            )
         } else {
             val ratio = if (totalCount > 0) (doneCount.toFloat() / totalCount).coerceIn(0.15f, 1f) else 0.15f
-            Canvas(modifier = Modifier.size(18.dp)) {
-                val stroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                val inset = 1.dp.toPx()
-                val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
-                drawArc(
-                    color = colors.warn.copy(alpha = 0.24f),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = stroke,
-                )
-                drawArc(
-                    color = colors.warn,
-                    startAngle = -90f,
-                    sweepAngle = 360f * ratio,
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = arcSize,
-                    style = stroke,
-                )
-            }
+            CircularProgressIndicator(
+                progress = { ratio },
+                color = colors.warn,
+                trackColor = colors.warn.copy(alpha = 0.22f),
+                strokeWidth = 3.dp,
+                strokeCap = StrokeCap.Round,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun NearbyOrbAnimation(
     active: Boolean,
@@ -426,7 +384,12 @@ fun NearbyOrbAnimation(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRazdeliColors.current
-    val orbColor = if (connectedSuccess) colors.pos else colors.accent
+    val scheme = MaterialTheme.colorScheme
+    val orbColor = if (connectedSuccess) colors.pos else scheme.primary
+    val orbContainer = if (connectedSuccess) colors.posSoft else scheme.primaryContainer
+    val orbOnContainer = if (connectedSuccess) colors.pos else scheme.onPrimaryContainer
+    val badgeShape = MaterialShapes.SoftBurst.toShape()
+
     val infinite = rememberInfiniteTransition(label = "nearbyOrb")
     val p1 by infinite.animateFloat(
         initialValue = 0f,
@@ -447,156 +410,115 @@ fun NearbyOrbAnimation(
         label = "wave3",
     )
 
-    Box(modifier = modifier.size(104.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(112.dp), contentAlignment = Alignment.Center) {
         if (active) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val minR = size.minDimension * 0.27f
+                val minR = size.minDimension * 0.28f
                 val maxR = size.minDimension * 0.5f
                 listOf(p1, p2, p3).forEach { p ->
                     val radius = minR + (maxR - minR) * p
                     drawCircle(
-                        color = orbColor.copy(alpha = (1f - p) * 0.65f),
+                        color = orbColor.copy(alpha = (1f - p) * 0.55f),
                         radius = radius,
                         center = center,
-                        style = Stroke(width = 1.6.dp.toPx()),
+                        style = Stroke(width = 2.dp.toPx()),
                     )
                 }
             }
         }
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.linearGradient(
-                        listOf(orbColor.copy(alpha = 0.85f), orbColor)
-                    )
-                )
-                .border(1.dp, Color.White.copy(alpha = 0.38f), CircleShape),
+                .size(64.dp)
+                .clip(badgeShape)
+                .background(orbContainer),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = if (connectedSuccess) Icons.Rounded.Check else Icons.Rounded.WifiTethering,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(26.dp),
+                tint = orbOnContainer,
+                modifier = Modifier.size(28.dp),
             )
         }
     }
 }
 
 /**
- * Material 3 Expressive Wavy Progress Indicator:
- * мягко колышется синусоидой, пока чек в процессе разметки,
- * и плавно выпрямляется в ровную зелёную линию при 100%.
+ * Официальный Material 3 Expressive (1.5.0) LinearWavyProgressIndicator:
+ * мягко колышется синусоидой, пока чек разбирается, и выпрямляется при 100%.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ExpressiveWavyProgress(
     progress: Float,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalRazdeliColors.current
+    val scheme = MaterialTheme.colorScheme
     val clamped = progress.coerceIn(0f, 1f)
     val isComplete = clamped >= 0.999f
-
     val animatedProgress by animateFloatAsState(
         targetValue = clamped,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
-        label = "wavyProgress",
-    )
-    val amplitude by animateFloatAsState(
-        targetValue = if (isComplete) 0f else 3.2f,
-        animationSpec = spring(dampingRatio = 0.8f),
-        label = "wavyAmp",
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow),
+        label = "m3WavyProgress",
     )
 
-    val infinite = rememberInfiniteTransition(label = "wavyPhase")
-    val phase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(1700, easing = LinearEasing), RepeatMode.Restart),
-        label = "phase",
-    )
-
-    Canvas(
+    LinearWavyProgressIndicator(
+        progress = { animatedProgress },
+        color = if (isComplete) colors.pos else scheme.primary,
+        trackColor = scheme.surfaceContainerHighest,
+        amplitude = { if (isComplete) 0f else 1f },
         modifier = modifier
             .fillMaxWidth()
-            .height(14.dp)
-    ) {
-        val cy = size.height / 2f
-        val strokePx = 4.5.dp.toPx()
-        val endX = size.width * animatedProgress
-
-        // Неактивный трек
-        drawLine(
-            color = colors.surface3,
-            start = Offset(endX.coerceAtLeast(strokePx), cy),
-            end = Offset(size.width - strokePx / 2f, cy),
-            strokeWidth = strokePx,
-            cap = StrokeCap.Round,
-        )
-
-        // Активная волнистая часть
-        if (endX > strokePx) {
-            val ampPx = amplitude.dp.toPx()
-            val path = Path()
-            val waveLen = 22.dp.toPx()
-            val steps = (endX / 3f).toInt().coerceAtLeast(8)
-            for (i in 0..steps) {
-                val x = (endX * i) / steps
-                val y = cy + ampPx * sin((x / waveLen) * (2f * PI).toFloat() - phase)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            }
-            drawPath(
-                path = path,
-                brush = Brush.horizontalGradient(
-                    if (isComplete) listOf(colors.pos, colors.pos) else listOf(colors.accent, colors.pos)
-                ),
-                style = Stroke(width = strokePx, cap = StrokeCap.Round),
-            )
-        }
-    }
+            .height(12.dp),
+    )
 }
 
+/**
+ * Нативный Google Material 3 Toast / Snackbar на inverseSurface (вместо iOS Dynamic Island).
+ */
 @Composable
 fun DynamicIslandToast(
     message: String?,
     modifier: Modifier = Modifier,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val colors = LocalRazdeliColors.current
     AnimatedVisibility(
         visible = message != null,
         enter = slideInVertically(
             initialOffsetY = { -it },
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
         ) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
         modifier = modifier,
     ) {
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(Color(0xFF141418))
-                .border(0.6.dp, Color.White.copy(alpha = 0.18f), CircleShape)
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Surface(
+            color = scheme.inverseSurface,
+            contentColor = scheme.inverseOnSurface,
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = 6.dp,
+            tonalElevation = 4.dp,
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Check,
-                contentDescription = null,
-                tint = colors.pos,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = message.orEmpty(),
-                color = Color(0xFFF5F5F7),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = if (colors.isDark) scheme.inversePrimary else colors.pos,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = message.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }

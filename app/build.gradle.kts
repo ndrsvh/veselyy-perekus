@@ -6,7 +6,7 @@ plugins {
 
 android {
   namespace = "com.razdeli.app"
-  compileSdk = 36
+  compileSdk = 37
   defaultConfig {
     applicationId = "com.razdeli.app"
     minSdk = 26
