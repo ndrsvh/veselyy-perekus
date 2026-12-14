@@ -69,12 +69,17 @@ class RazdeliRepository(
     private val _activeBalanceSummary = MutableStateFlow<BalanceSummary?>(null)
     val activeBalanceSummary: StateFlow<BalanceSummary?> = _activeBalanceSummary.asStateFlow()
 
+    private val stateLock = Any()
     private var clock: HlcClock = HlcClock("device")
     private val storedGroups = LinkedHashMap<String, StoredGroup>()
     private val groupEventsCache = LinkedHashMap<String, MutableList<GroupEvent>>()
 
-    /** Вызывается при локальном создании событий — NearbyRoomManager рассылает их в реальном времени. */
-    var onLocalEventsAppended: ((groupId: String, newEvents: List<GroupEvent>) -> Unit)? = null
+    /** Подписчики на новые локальные события (Nearby, Nostr-релеи, Wi-Fi LAN mDNS). */
+    private val localEventListeners = java.util.concurrent.CopyOnWriteArrayList<(String, List<GroupEvent>) -> Unit>()
+
+    fun addLocalEventsListener(listener: (groupId: String, newEvents: List<GroupEvent>) -> Unit) {
+        localEventListeners.add(listener)
+    }
 
     init {
         reloadFromDisk()
@@ -441,12 +446,21 @@ class RazdeliRepository(
         appendEventsInternal(groupId, listOf(ev), notifySync = true)
     }
 
-    fun getGroupKey(groupId: String): ByteArray? = storedGroups[groupId]?.groupKey
+    fun getAllGroupIds(): List<String> = synchronized(stateLock) {
+        storedGroups.keys.toList()
+    }
 
-    fun getGroupEvents(groupId: String): List<GroupEvent> = groupEventsCache[groupId].orEmpty().toList()
+    fun getGroupKey(groupId: String): ByteArray? = synchronized(stateLock) {
+        storedGroups[groupId]?.groupKey
+    }
 
-    fun getKnownEventPrefixes(groupId: String): Set<String> =
+    fun getGroupEvents(groupId: String): List<GroupEvent> = synchronized(stateLock) {
+        groupEventsCache[groupId].orEmpty().toList()
+    }
+
+    fun getKnownEventPrefixes(groupId: String): Set<String> = synchronized(stateLock) {
         groupEventsCache[groupId].orEmpty().map { it.eventId.take(16) }.toSet()
+    }
 
     fun registerJoinedGroup(groupId: String, groupKey: ByteArray) {
         if (groupId !in storedGroups) {
@@ -472,21 +486,21 @@ class RazdeliRepository(
         }
     }
 
-    fun encodeDeltaBundle(groupId: String, events: List<GroupEvent>): ByteArray? {
+    fun encodeDeltaBundle(groupId: String, events: List<GroupEvent>): ByteArray? = synchronized(stateLock) {
         val key = storedGroups[groupId]?.groupKey ?: return null
-        return SyncBundleCodec.encode(groupId, events, key)
+        SyncBundleCodec.encode(groupId, events, key)
     }
 
-    fun encodeMissingBundle(groupId: String, remotePrefixes: Set<String>): ByteArray? {
+    fun encodeMissingBundle(groupId: String, remotePrefixes: Set<String>): ByteArray? = synchronized(stateLock) {
         val key = storedGroups[groupId]?.groupKey ?: return null
-        val missing = SyncBundleCodec.diffMissingEvents(getGroupEvents(groupId), remotePrefixes)
+        val missing = SyncBundleCodec.diffMissingEvents(groupEventsCache[groupId].orEmpty(), remotePrefixes)
         if (missing.isEmpty()) return null
-        return SyncBundleCodec.encode(groupId, missing, key)
+        SyncBundleCodec.encode(groupId, missing, key)
     }
 
     fun applyRemoteBundle(bundleBytes: ByteArray): List<GroupEvent> {
         val groupId = SyncBundleCodec.peekGroupId(bundleBytes)
-        val key = storedGroups[groupId]?.groupKey ?: return emptyList()
+        val key = getGroupKey(groupId) ?: return emptyList()
         val decoded = SyncBundleCodec.decode(bundleBytes, key)
         val valid = decoded.events.filter { it.groupId == groupId && it.hasValidEventId() }
         return appendEventsInternal(groupId, valid, notifySync = false)
@@ -553,19 +567,24 @@ class RazdeliRepository(
         notifySync: Boolean,
     ): List<GroupEvent> {
         if (events.isEmpty()) return emptyList()
-        val inserted = db.insertEvents(events)
-        if (inserted.isEmpty()) return emptyList()
+        val inserted = synchronized(stateLock) {
+            val ins = db.insertEvents(events)
+            if (ins.isEmpty()) return emptyList()
 
-        val cache = groupEventsCache.getOrPut(groupId) { mutableListOf() }
-        cache += inserted
-        inserted.forEach { clock.observe(it.hlc, System.currentTimeMillis()) }
+            val cache = groupEventsCache.getOrPut(groupId) { mutableListOf() }
+            cache += ins
+            ins.forEach { clock.observe(it.hlc, System.currentTimeMillis()) }
 
-        refreshGroupList()
-        if (_activeGroupId.value == groupId) {
-            recomputeActiveState(resetPresence = false)
+            refreshGroupList()
+            if (_activeGroupId.value == groupId) {
+                recomputeActiveState(resetPresence = false)
+            }
+            ins
         }
         if (notifySync) {
-            onLocalEventsAppended?.invoke(groupId, inserted)
+            localEventListeners.forEach { listener ->
+                runCatching { listener(groupId, inserted) }
+            }
         }
         return inserted
     }

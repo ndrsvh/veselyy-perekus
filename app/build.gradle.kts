@@ -77,6 +77,8 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.play.services.nearby)
   implementation(libs.mlkit.barcode.scanning)
+  implementation(libs.okhttp)
+  implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.onnxruntime.android)
   implementation(libs.litertlm.android)
   // Tooling

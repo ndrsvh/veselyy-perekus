@@ -4,8 +4,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,18 +15,35 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -39,26 +54,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.razdeli.app.sync.LanSyncState
 import com.razdeli.app.sync.NearbyMode
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.NearbyRoomState
+import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.app.ui.SyncSheetRole
 import com.razdeli.app.ui.SyncSheetState
 import com.razdeli.app.ui.SyncSheetTab
-import com.razdeli.app.ui.components.AppleSegmentedControl
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.NearbyOrbAnimation
-import com.razdeli.app.ui.components.appleClickable
-import com.razdeli.app.ui.components.glassBorder
-import com.razdeli.app.ui.theme.LocalRazdeliColors
+import com.razdeli.app.ui.components.expressiveListItemShape
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val SYNC_TIME_FMT = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue() = SimpleDateFormat("HH:mm", Locale.forLanguageTag("ru"))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -67,6 +85,8 @@ fun SyncBottomSheet(
     groupName: String,
     myDisplayName: String,
     nearbyState: NearbyRoomState,
+    relaySyncState: RelaySyncState,
+    lanSyncState: LanSyncState,
     onDismiss: () -> Unit,
     onSelectTab: (SyncSheetTab) -> Unit,
     onSelectRole: (SyncSheetRole) -> Unit,
@@ -74,10 +94,13 @@ fun SyncBottomSheet(
     onStartDiscover: () -> Unit,
     onConnectRoom: (String) -> Unit,
     onStopNearby: () -> Unit,
+    onToggleRelaySync: (Boolean) -> Unit,
+    onToggleLanSync: (Boolean) -> Unit,
+    onSyncNow: () -> Unit,
     onExportFile: () -> Unit,
     onImportFileRequested: () -> Unit,
 ) {
-    val colors = LocalRazdeliColors.current
+    val scheme = MaterialTheme.colorScheme
     val context = LocalContext.current
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
@@ -106,13 +129,14 @@ fun SyncBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.surface1,
+        containerColor = scheme.surface,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 6.dp),
+                .padding(horizontal = 20.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(
@@ -120,389 +144,651 @@ fun SyncBottomSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Обмен с друзьями",
-                    color = colors.text,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.5).sp,
-                )
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(colors.surface2)
-                        .appleClickable(onClick = onDismiss),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть", tint = colors.text, modifier = Modifier.size(16.dp))
+                Column {
+                    Text(
+                        text = "Синхронизация",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                    )
+                    if (groupName.isNotBlank()) {
+                        Text(
+                            text = groupName,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                FilledTonalIconButton(onClick = onDismiss) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Закрыть")
                 }
             }
 
-            AppleSegmentedControl(
-                leftLabel = "Рядом",
-                rightLabel = "Файл .razdeli",
-                selectedRight = sheetState.tab == SyncSheetTab.FILE,
-                onSelectRight = { onSelectTab(if (it) SyncSheetTab.FILE else SyncSheetTab.NEARBY) },
+            val tabs = listOf(
+                SyncSheetTab.AUTO to "Авто",
+                SyncSheetTab.NEARBY to "Рядом",
+                SyncSheetTab.FILE to "Файл",
             )
-
-            if (sheetState.tab == SyncSheetTab.NEARBY) {
-                AppleSegmentedControl(
-                    leftLabel = "Раздать (хост)",
-                    rightLabel = "Подключиться",
-                    selectedRight = sheetState.role == SyncSheetRole.GUEST,
-                    onSelectRight = { onSelectRole(if (it) SyncSheetRole.GUEST else SyncSheetRole.HOST) },
-                )
-
-                if (sheetState.role == SyncSheetRole.HOST) {
-                    val isHosting = nearbyState.mode == NearbyMode.HOSTING
-                    val cardShape = RoundedCornerShape(22.dp)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(colors.surface2)
-                            .background(Brush.verticalGradient(listOf(colors.accentSoft, Color.Transparent)))
-                            .glassBorder(cardShape)
-                            .padding(horizontal = 18.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NearbyOrbAnimation(active = isHosting)
-                        Text(
-                            text = if (isHosting) "Комната открыта" else "Раздать чеки за столом",
-                            color = colors.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = if (isHosting) {
-                                "Телефон $myDisplayName принимает отметки друзей и синхронизирует их без интернета."
-                            } else {
-                                "Ваш телефон станет временным сервером рядом. Друзья найдут вас за секунду."
-                            },
-                            color = colors.text2,
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 18.sp,
-                        )
-                    }
-
-                    if (nearbyState.connectedPeers.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(colors.surface2)
-                                .glassBorder(RoundedCornerShape(20.dp)),
-                        ) {
-                            nearbyState.connectedPeers.forEachIndexed { idx, peer ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        MemberAvatar(peer.displayName, "#5E6AD2", size = 32.dp)
-                                        Column {
-                                            Text(peer.displayName, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                            Text(
-                                                text = if (peer.syncedEventsCount > 0) {
-                                                    "Синхронизировано событий: ${peer.syncedEventsCount}"
-                                                } else {
-                                                    "Подключён за столом"
-                                                },
-                                                color = colors.text2,
-                                                fontSize = 12.sp,
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = "В комнате",
-                                        color = colors.pos,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(colors.posSoft)
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                    )
-                                }
-                                if (idx < nearbyState.connectedPeers.lastIndex) {
-                                    HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-                                }
-                            }
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isHosting) colors.surface2 else colors.ctaBg)
-                            .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                            .appleClickable(haptic = true) {
-                                if (isHosting) onStopNearby() else runWithNearbyPermissions(onStartHost)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (isHosting) "Закрыть комнату" else "Открыть комнату рядом",
-                            color = if (isHosting) colors.neg else colors.ctaText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                } else {
-                    // ЭКРАН ГОСТЯ: подключение к комнате плательщика
-                    val isSearching = nearbyState.mode == NearbyMode.DISCOVERING
-                    val isConnecting = nearbyState.mode == NearbyMode.CONNECTING
-                    val isConnected = nearbyState.mode == NearbyMode.CONNECTED_AS_GUEST
-                    val hostPeer = nearbyState.connectedPeers.firstOrNull()
-                    val cardShape = RoundedCornerShape(22.dp)
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(colors.surface2)
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        if (isConnected) colors.posSoft else colors.accentSoft,
-                                        Color.Transparent,
-                                    )
-                                )
-                            )
-                            .glassBorder(cardShape, accentGlow = if (isConnected) colors.pos else null)
-                            .padding(horizontal = 18.dp, vertical = 22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        NearbyOrbAnimation(
-                            active = isSearching || isConnecting,
-                            connectedSuccess = isConnected,
-                        )
-                        Text(
-                            text = when {
-                                isConnected -> "Вы в комнате${hostPeer?.let { " (${it.displayName})" }.orEmpty()}"
-                                isConnecting -> "Подключаемся к комнате…"
-                                isSearching -> "Ищем комнаты рядом…"
-                                else -> "Войти в комнату плательщика"
-                            },
-                            color = colors.text,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center,
-                        )
-                        Text(
-                            text = when {
-                                isConnected -> "Группа и чеки синхронизируются автоматически. Можно свернуть окно и отмечать свои блюда."
-                                isSearching -> "Попросите плательщика открыть вкладку «Раздать» на его телефоне."
-                                else -> "Интернет и общий Wi-Fi не нужны. Просто найдите комнату друга за столом и нажмите «Войти»."
-                            },
-                            color = colors.text2,
-                            fontSize = 13.sp,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 18.sp,
-                        )
-                    }
-
-                    if (isConnected) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(colors.ctaBg)
-                                .appleClickable(haptic = true, onClick = onDismiss),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Перейти к чекам",
-                                color = colors.ctaText,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-
-                    if (nearbyState.discoveredRooms.isNotEmpty() && !isConnected) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(
-                                text = "Найденные комнаты",
-                                color = colors.text2,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(colors.surface2)
-                                    .glassBorder(RoundedCornerShape(20.dp)),
-                            ) {
-                                nearbyState.discoveredRooms.forEachIndexed { idx, room ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            MemberAvatar(room.hostName, "#E67E35", size = 36.dp)
-                                            Column {
-                                                Text(room.groupName, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                                Text("Хост: ${room.hostName}", color = colors.text2, fontSize = 12.5.sp)
-                                            }
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .height(36.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.accent)
-                                                .appleClickable(haptic = true) { onConnectRoom(room.endpointId) }
-                                                .padding(horizontal = 16.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (isConnecting) {
-                                                CircularProgressIndicator(
-                                                    color = Color.White,
-                                                    strokeWidth = 2.dp,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                            } else {
-                                                Text("Войти", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                                            }
-                                        }
-                                    }
-                                    if (idx < nearbyState.discoveredRooms.lastIndex) {
-                                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(if (isSearching || isConnecting || isConnected) colors.surface2 else colors.ctaBg)
-                            .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                            .appleClickable(haptic = true) {
-                                if (isSearching || isConnecting || isConnected) {
-                                    onStopNearby()
-                                } else {
-                                    runWithNearbyPermissions(onStartDiscover)
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = when {
-                                isConnected -> "Выйти из комнаты"
-                                isSearching || isConnecting -> "Остановить поиск"
-                                else -> "Искать комнату рядом"
-                            },
-                            color = if (isSearching || isConnecting || isConnected) colors.neg else colors.ctaText,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-
-                if (nearbyState.errorMessage != null) {
-                    Text(
-                        text = nearbyState.errorMessage,
-                        color = colors.neg,
-                        fontSize = 12.5.sp,
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                tabs.forEachIndexed { idx, (tab, label) ->
+                    SegmentedButton(
+                        selected = sheetState.tab == tab,
+                        onClick = { onSelectTab(tab) },
+                        shape = SegmentedButtonDefaults.itemShape(idx, tabs.size),
+                        label = { Text(label, maxLines = 1) },
                     )
                 }
-            } else {
-                Text(
-                    text = "Резервный способ для тех, кто уже уехал домой: отправьте файл через Quick Share, Telegram или любой мессенджер.",
-                    color = colors.text2,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                )
+            }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.surface2)
-                        .glassBorder(RoundedCornerShape(18.dp))
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 44.dp, height = 52.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Brush.linearGradient(listOf(colors.accent.copy(alpha = 0.85f), colors.accent))),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Rounded.Description, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
-                    }
-                    Column {
-                        Text("${groupName.ifEmpty { "razdeli" }}.razdeli", color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Зашифрованный пакет истории группы", color = colors.text2, fontSize = 12.5.sp)
-                    }
+            when (sheetState.tab) {
+                SyncSheetTab.AUTO -> {
+                    AutoSyncTabContent(
+                        relaySyncState = relaySyncState,
+                        lanSyncState = lanSyncState,
+                        onToggleRelaySync = onToggleRelaySync,
+                        onToggleLanSync = onToggleLanSync,
+                        onSyncNow = onSyncNow,
+                    )
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colors.ctaBg)
-                            .appleClickable(haptic = true, onClick = onExportFile),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = null, tint = colors.ctaText, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Отправить", color = colors.ctaText, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                SyncSheetTab.NEARBY -> {
+                    NearbyTabContent(
+                        myDisplayName = myDisplayName,
+                        role = sheetState.role,
+                        nearbyState = nearbyState,
+                        onSelectRole = onSelectRole,
+                        onStartHost = { runWithNearbyPermissions(onStartHost) },
+                        onStartDiscover = { runWithNearbyPermissions(onStartDiscover) },
+                        onConnectRoom = onConnectRoom,
+                        onStopNearby = onStopNearby,
+                        onDismiss = onDismiss,
+                    )
+                }
 
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(colors.surface2)
-                            .border(0.5.dp, colors.hairline, RoundedCornerShape(16.dp))
-                            .appleClickable(haptic = true, onClick = onImportFileRequested),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Rounded.FileDownload, contentDescription = null, tint = colors.text, modifier = Modifier.size(17.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Открыть файл", color = colors.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                    }
+                SyncSheetTab.FILE -> {
+                    FileTabContent(
+                        onExportFile = onExportFile,
+                        onImportFileRequested = onImportFileRequested,
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(10.dp))
         }
+    }
+}
+
+@Composable
+private fun AutoSyncTabContent(
+    relaySyncState: RelaySyncState,
+    lanSyncState: LanSyncState,
+    onToggleRelaySync: (Boolean) -> Unit,
+    onToggleLanSync: (Boolean) -> Unit,
+    onSyncNow: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+
+    // Карточка E2EE-релеев (асинхронный децентрализованный синк через интернет)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (relaySyncState.enabled) scheme.primaryContainer else scheme.surfaceContainerHighest),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (relaySyncState.enabled) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                            contentDescription = null,
+                            tint = if (relaySyncState.enabled) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "E2EE-релеи (Nostr)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        val statusText = when {
+                            !relaySyncState.enabled -> "Выключено"
+                            relaySyncState.syncing -> "Синхронизация…"
+                            relaySyncState.lastError != null -> relaySyncState.lastError
+                            relaySyncState.lastSyncAtMs > 0L -> {
+                                val t = SYNC_TIME_FMT.get()?.format(Date(relaySyncState.lastSyncAtMs)).orEmpty()
+                                "Релеев: ${relaySyncState.reachableRelays} из ${relaySyncState.totalRelays}, обновлено в $t"
+                            }
+                            else -> "Готово (${relaySyncState.totalRelays} релея)"
+                        }
+                        Text(
+                            text = statusText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (relaySyncState.lastError != null) scheme.error else scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = relaySyncState.enabled,
+                    onCheckedChange = onToggleRelaySync,
+                )
+            }
+
+            Text(
+                text = "Если друг доотметит блюда дома через пару дней, зашифрованная дельта улетит через открытые релеи и сама прилетит остальным без серверов и аккаунтов.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = scheme.surfaceContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = scheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Сквозное шифрование AES-256-GCM ключом комнаты",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onSurface,
+                    )
+                }
+            }
+
+            Button(
+                onClick = onSyncNow,
+                enabled = relaySyncState.enabled && !relaySyncState.syncing,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = CircleShape,
+            ) {
+                if (relaySyncState.syncing) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                        color = scheme.onPrimary,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Синхронизируем…")
+                } else {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Синхронизировать сейчас")
+                }
+            }
+        }
+    }
+
+    // Карточка локального Wi-Fi (Syncthing Local Discovery via mDNS)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = scheme.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(CircleShape)
+                            .background(if (lanSyncState.running) scheme.secondaryContainer else scheme.surfaceContainerHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Wifi,
+                            contentDescription = null,
+                            tint = if (lanSyncState.running) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = "Локальный Wi-Fi (mDNS)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                        )
+                        val lanStatus = when {
+                            !lanSyncState.enabled -> "Выключено"
+                            lanSyncState.peers.isNotEmpty() -> "Найдено рядом в Wi-Fi: ${lanSyncState.peers.size}"
+                            lanSyncState.running -> "Ищет друзей в этой сети Wi-Fi"
+                            else -> "Ожидает подключения к Wi-Fi"
+                        }
+                        Text(
+                            text = lanStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Switch(
+                    checked = lanSyncState.enabled,
+                    onCheckedChange = onToggleLanSync,
+                )
+            }
+
+            Text(
+                text = "Как Local Discovery в Syncthing: когда вы с друзьями в одном Wi-Fi, телефоны сами находят друг друга и обмениваются чеками напрямую без интернета.",
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant,
+            )
+
+            if (lanSyncState.peers.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    lanSyncState.peers.forEachIndexed { idx, peer ->
+                        Surface(
+                            shape = expressiveListItemShape(idx, lanSyncState.peers.size),
+                            color = scheme.surfaceContainerLow,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    MemberAvatar(peer.displayName, "#27AE8B", size = 32.dp)
+                                    Column {
+                                        Text(peer.displayName, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                                        Text(peer.host, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                    }
+                                }
+                                Text(
+                                    text = "В сети",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NearbyTabContent(
+    myDisplayName: String,
+    role: SyncSheetRole,
+    nearbyState: NearbyRoomState,
+    onSelectRole: (SyncSheetRole) -> Unit,
+    onStartHost: () -> Unit,
+    onStartDiscover: () -> Unit,
+    onConnectRoom: (String) -> Unit,
+    onStopNearby: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val roles = listOf(
+        SyncSheetRole.HOST to "Раздать (хост)",
+        SyncSheetRole.GUEST to "Подключиться",
+    )
+    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        roles.forEachIndexed { idx, (r, label) ->
+            SegmentedButton(
+                selected = role == r,
+                onClick = { onSelectRole(r) },
+                shape = SegmentedButtonDefaults.itemShape(idx, roles.size),
+                label = { Text(label, maxLines = 1) },
+            )
+        }
+    }
+
+    if (role == SyncSheetRole.HOST) {
+        val isHosting = nearbyState.mode == NearbyMode.HOSTING
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = scheme.surfaceContainerHigh,
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                NearbyOrbAnimation(active = isHosting)
+                Text(
+                    text = if (isHosting) "Комната открыта" else "Пригласить друзей за столом",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = if (isHosting) {
+                        "Телефон $myDisplayName передаёт ключ комнаты и синхронизирует чеки без интернета."
+                    } else {
+                        "Подключите нового друга один раз через Bluetooth и Wi-Fi Direct, а дальше все чеки будут синкаться автоматически."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        if (nearbyState.connectedPeers.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                color = scheme.surfaceContainerHigh,
+            ) {
+                Column {
+                    nearbyState.connectedPeers.forEachIndexed { idx, peer ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                MemberAvatar(peer.displayName, "#5E6AD2", size = 34.dp)
+                                Column {
+                                    Text(peer.displayName, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                                    Text(
+                                        text = if (peer.syncedEventsCount > 0) {
+                                            "Синхронизировано событий: ${peer.syncedEventsCount}"
+                                        } else {
+                                            "Подключён за столом"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = scheme.primaryContainer,
+                            ) {
+                                Text(
+                                    text = "В комнате",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = scheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (idx < nearbyState.connectedPeers.lastIndex) {
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                        }
+                    }
+                }
+            }
+        }
+
+        if (isHosting) {
+            FilledTonalButton(
+                onClick = onStopNearby,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                ),
+            ) {
+                Text("Закрыть комнату")
+            }
+        } else {
+            Button(
+                onClick = onStartHost,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = CircleShape,
+            ) {
+                Text("Открыть комнату рядом")
+            }
+        }
+    } else {
+        val isSearching = nearbyState.mode == NearbyMode.DISCOVERING
+        val isConnecting = nearbyState.mode == NearbyMode.CONNECTING
+        val isConnected = nearbyState.mode == NearbyMode.CONNECTED_AS_GUEST
+        val hostPeer = nearbyState.connectedPeers.firstOrNull()
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = if (isConnected) scheme.primaryContainer.copy(alpha = 0.45f) else scheme.surfaceContainerHigh,
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                NearbyOrbAnimation(
+                    active = isSearching || isConnecting,
+                    connectedSuccess = isConnected,
+                )
+                Text(
+                    text = when {
+                        isConnected -> "Вы в комнате${hostPeer?.let { " (${it.displayName})" }.orEmpty()}"
+                        isConnecting -> "Подключаемся к комнате…"
+                        isSearching -> "Ищем комнаты рядом…"
+                        else -> "Войти в комнату друга"
+                    },
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = when {
+                        isConnected -> "Ключ комнаты получен, чеки и отметки синхронизируются автоматически."
+                        isSearching -> "Попросите друга открыть вкладку «Раздать» на его телефоне."
+                        else -> "Интернет не нужен: подключитесь к другу за столом один раз, дальше синк будет идти сам."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+
+        if (isConnected) {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = CircleShape,
+            ) {
+                Text("Перейти к чекам")
+            }
+        }
+
+        if (nearbyState.discoveredRooms.isNotEmpty() && !isConnected) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Найденные комнаты",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = scheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
+                nearbyState.discoveredRooms.forEachIndexed { idx, room ->
+                    Surface(
+                        shape = expressiveListItemShape(idx, nearbyState.discoveredRooms.size),
+                        color = scheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                MemberAvatar(room.hostName, "#E67E35", size = 36.dp)
+                                Column {
+                                    Text(room.groupName, style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
+                                    Text("Хост: ${room.hostName}", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+                                }
+                            }
+                            Button(
+                                onClick = { onConnectRoom(room.endpointId) },
+                                enabled = !isConnecting,
+                                shape = CircleShape,
+                            ) {
+                                if (isConnecting) {
+                                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                                } else {
+                                    Text("Войти")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val active = isSearching || isConnecting || isConnected
+        if (active) {
+            FilledTonalButton(
+                onClick = onStopNearby,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = CircleShape,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = scheme.errorContainer,
+                    contentColor = scheme.onErrorContainer,
+                ),
+            ) {
+                Text(if (isConnected) "Выйти из комнаты" else "Остановить поиск")
+            }
+        } else {
+            Button(
+                onClick = onStartDiscover,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = CircleShape,
+            ) {
+                Text("Искать комнату рядом")
+            }
+        }
+    }
+
+    if (nearbyState.errorMessage != null) {
+        Text(
+            text = nearbyState.errorMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = scheme.error,
+        )
+    }
+}
+
+@Composable
+private fun FileTabContent(
+    onExportFile: () -> Unit,
+    onImportFileRequested: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Text(
+        text = "Резервный способ для тех, кто далеко: отправьте зашифрованный файл комнаты в Telegram, Quick Share или любой мессенджер. После импорта у друга включится авто-синк.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = scheme.onSurfaceVariant,
+    )
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = scheme.surfaceContainerHigh,
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Description, contentDescription = null, tint = scheme.onPrimaryContainer)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Файл комнаты .razdeli", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+                Text("Содержит ключ комнаты и всю историю чеков", style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            }
+        }
+    }
+
+    Button(
+        onClick = onExportFile,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(50.dp),
+        shape = CircleShape,
+    ) {
+        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Отправить файл .razdeli")
+    }
+
+    FilledTonalButton(
+        onClick = onImportFileRequested,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp),
+        shape = CircleShape,
+    ) {
+        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Открыть полученный .razdeli")
     }
 }

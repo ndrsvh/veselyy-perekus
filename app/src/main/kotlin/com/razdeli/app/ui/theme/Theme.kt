@@ -12,76 +12,108 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.graphics.ColorUtils
 
-// Официальная палитра Google Material You (Pixel Blue / Cornflower) как фоллбэк до Android 12
-private val GoogleDarkScheme = darkColorScheme(
-    primary = Color(0xFFA8C7FA),
-    onPrimary = Color(0xFF062E6F),
-    primaryContainer = Color(0xFF0842A0),
-    onPrimaryContainer = Color(0xFFD3E3FD),
-    secondary = Color(0xFFC2E7FF),
-    onSecondary = Color(0xFF003355),
-    secondaryContainer = Color(0xFF004A77),
-    onSecondaryContainer = Color(0xFFC2E7FF),
-    tertiary = Color(0xFFC4EED0),
-    onTertiary = Color(0xFF0A3818),
-    tertiaryContainer = Color(0xFF0F5223),
-    onTertiaryContainer = Color(0xFFC4EED0),
-    background = Color(0xFF131314),
-    onBackground = Color(0xFFE3E3E3),
-    surface = Color(0xFF131314),
-    onSurface = Color(0xFFE3E3E3),
-    surfaceVariant = Color(0xFF444746),
-    onSurfaceVariant = Color(0xFFC4C7C5),
-    surfaceContainerLowest = Color(0xFF0E0E0E),
-    surfaceContainerLow = Color(0xFF1B1B1D),
-    surfaceContainer = Color(0xFF1E1F20),
-    surfaceContainerHigh = Color(0xFF282A2C),
-    surfaceContainerHighest = Color(0xFF333537),
-    outline = Color(0xFF8E918F),
-    outlineVariant = Color(0xFF444746),
-    inverseSurface = Color(0xFFE3E3E3),
-    inverseOnSurface = Color(0xFF303030),
-    error = Color(0xFFF2B8B5),
-    onError = Color(0xFF601410),
-    errorContainer = Color(0xFF8C1D18),
-    onErrorContainer = Color(0xFFF9DEDC),
-)
+/**
+ * Генерирует сочную, контрастную палитру в стиле Android 16 Material 3 Expressive (Vibrant)
+ * из системного оттенка обоев (или фирменного Pixel Cobalt по умолчанию).
+ *
+ * Решает две частые проблемы стандартного Material You на Android/HyperOS:
+ * 1) Подтягивает приглушённую «пыльную» насыщенность системного акцента до выразительного тона,
+ *    сохраняя точный оттенок обоев пользователя.
+ * 2) Строит чёткую иерархию поверхностей: слегка тонированный фон экрана (`surface`)
+ *    + чистые контрастные карточки (`surfaceContainerLow` / `surfaceContainerLowest`),
+ *    чтобы карточки не сливались с фоном.
+ */
+private fun buildExpressiveScheme(
+    seedPrimary: Color,
+    darkTheme: Boolean,
+): ColorScheme {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(seedPrimary.toArgb(), hsl)
+    // Если обои полностью чёрно-белые (насыщенность ~0), берём фирменный Pixel Cobalt (222°)
+    val hue = if (hsl[1] < 0.08f) 222f else hsl[0]
+    val secondaryHue = (hue + 28f) % 360f
+    val tertiaryHue = (hue + 148f) % 360f
 
-private val GoogleLightScheme = lightColorScheme(
-    primary = Color(0xFF0B57D0),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD3E3FD),
-    onPrimaryContainer = Color(0xFF041E49),
-    secondary = Color(0xFF00639B),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFC2E7FF),
-    onSecondaryContainer = Color(0xFF001D35),
-    tertiary = Color(0xFF146C2E),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFC4EED0),
-    onTertiaryContainer = Color(0xFF072711),
-    background = Color(0xFFF8F9FA),
-    onBackground = Color(0xFF1F1F1F),
-    surface = Color(0xFFF8F9FA),
-    onSurface = Color(0xFF1F1F1F),
-    surfaceVariant = Color(0xFFE1E3E1),
-    onSurfaceVariant = Color(0xFF444746),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF0F4F9),
-    surfaceContainer = Color(0xFFE9EEF6),
-    surfaceContainerHigh = Color(0xFFE3E8F0),
-    surfaceContainerHighest = Color(0xFFDDE3EA),
-    outline = Color(0xFF747775),
-    outlineVariant = Color(0xFFC4C7C5),
-    inverseSurface = Color(0xFF303030),
-    inverseOnSurface = Color(0xFFF2F2F2),
-    error = Color(0xFFB3261E),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFF9DEDC),
-    onErrorContainer = Color(0xFF410E0B),
-)
+    fun hslColor(h: Float, s: Float, l: Float): Color =
+        Color(ColorUtils.HSLToColor(floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
+
+    return if (darkTheme) {
+        darkColorScheme(
+            primary = hslColor(hue, 0.88f, 0.72f),
+            onPrimary = hslColor(hue, 0.72f, 0.14f),
+            primaryContainer = hslColor(hue, 0.58f, 0.24f),
+            onPrimaryContainer = hslColor(hue, 0.92f, 0.90f),
+            secondary = hslColor(secondaryHue, 0.74f, 0.76f),
+            onSecondary = hslColor(secondaryHue, 0.65f, 0.16f),
+            secondaryContainer = hslColor(secondaryHue, 0.44f, 0.22f),
+            onSecondaryContainer = hslColor(secondaryHue, 0.85f, 0.90f),
+            tertiary = hslColor(tertiaryHue, 0.68f, 0.72f),
+            onTertiary = hslColor(tertiaryHue, 0.65f, 0.14f),
+            tertiaryContainer = hslColor(tertiaryHue, 0.42f, 0.21f),
+            onTertiaryContainer = hslColor(tertiaryHue, 0.80f, 0.90f),
+            background = hslColor(hue, 0.24f, 0.055f),
+            onBackground = Color(0xFFF3F5FA),
+            surface = hslColor(hue, 0.24f, 0.055f),
+            onSurface = Color(0xFFF3F5FA),
+            surfaceVariant = hslColor(hue, 0.18f, 0.18f),
+            onSurfaceVariant = hslColor(hue, 0.14f, 0.70f),
+            surfaceContainerLowest = hslColor(hue, 0.22f, 0.095f),
+            surfaceContainerLow = hslColor(hue, 0.20f, 0.115f),
+            surfaceContainer = hslColor(hue, 0.20f, 0.145f),
+            surfaceContainerHigh = hslColor(hue, 0.22f, 0.185f),
+            surfaceContainerHighest = hslColor(hue, 0.22f, 0.235f),
+            outline = hslColor(hue, 0.14f, 0.44f),
+            outlineVariant = hslColor(hue, 0.18f, 0.24f),
+            inverseSurface = Color(0xFFEFF2FA),
+            inverseOnSurface = Color(0xFF151822),
+            error = Color(0xFFFF8A80),
+            onError = Color(0xFF560D09),
+            errorContainer = Color(0xFF6B1B17),
+            onErrorContainer = Color(0xFFFFDAD6),
+        )
+    } else {
+        lightColorScheme(
+            primary = hslColor(hue, 0.82f, 0.47f),
+            onPrimary = Color(0xFFFFFFFF),
+            primaryContainer = hslColor(hue, 0.86f, 0.90f),
+            onPrimaryContainer = hslColor(hue, 0.74f, 0.20f),
+            secondary = hslColor(secondaryHue, 0.64f, 0.43f),
+            onSecondary = Color(0xFFFFFFFF),
+            secondaryContainer = hslColor(secondaryHue, 0.72f, 0.91f),
+            onSecondaryContainer = hslColor(secondaryHue, 0.65f, 0.20f),
+            tertiary = hslColor(tertiaryHue, 0.58f, 0.38f),
+            onTertiary = Color(0xFFFFFFFF),
+            tertiaryContainer = hslColor(tertiaryHue, 0.60f, 0.90f),
+            onTertiaryContainer = hslColor(tertiaryHue, 0.60f, 0.18f),
+            // Выразительный мягко-тонированный холст + ослепительно чистые белые карточки
+            background = hslColor(hue, 0.30f, 0.945f),
+            onBackground = Color(0xFF121521),
+            surface = hslColor(hue, 0.30f, 0.945f),
+            onSurface = Color(0xFF121521),
+            surfaceVariant = hslColor(hue, 0.22f, 0.88f),
+            onSurfaceVariant = hslColor(hue, 0.16f, 0.38f),
+            surfaceContainerLowest = Color(0xFFFFFFFF),
+            surfaceContainerLow = Color(0xFFFFFFFF),
+            surfaceContainer = hslColor(hue, 0.26f, 0.92f),
+            surfaceContainerHigh = hslColor(hue, 0.28f, 0.89f),
+            surfaceContainerHighest = hslColor(hue, 0.26f, 0.845f),
+            outline = hslColor(hue, 0.16f, 0.54f),
+            outlineVariant = hslColor(hue, 0.20f, 0.82f),
+            inverseSurface = Color(0xFF151823),
+            inverseOnSurface = Color(0xFFF4F6FC),
+            error = Color(0xFFD93025),
+            onError = Color(0xFFFFFFFF),
+            errorContainer = Color(0xFFFFE4E2),
+            onErrorContainer = Color(0xFF5A0E0A),
+        )
+    }
+}
+
+private val DefaultSeedBlue = Color(0xFF2962FF)
 
 private fun ColorScheme.toRazdeliColors(darkTheme: Boolean): RazdeliColors = RazdeliColors(
     isDark = darkTheme,
@@ -90,8 +122,8 @@ private fun ColorScheme.toRazdeliColors(darkTheme: Boolean): RazdeliColors = Raz
     surface2 = surfaceContainerHigh,
     surface3 = surfaceContainerHighest,
     glassPill = surfaceContainerHigh,
-    hairline = outlineVariant.copy(alpha = if (darkTheme) 0.40f else 0.55f),
-    hairlineStrong = outline.copy(alpha = if (darkTheme) 0.50f else 0.40f),
+    hairline = outlineVariant.copy(alpha = if (darkTheme) 0.45f else 0.65f),
+    hairlineStrong = outline.copy(alpha = if (darkTheme) 0.55f else 0.45f),
     specular = Color.Transparent,
     text = onSurface,
     text2 = onSurfaceVariant,
@@ -102,12 +134,12 @@ private fun ColorScheme.toRazdeliColors(darkTheme: Boolean): RazdeliColors = Raz
     accentOnContainer = onPrimaryContainer,
     accentSoft = primaryContainer,
     accentRing = primary.copy(alpha = 0.45f),
-    pos = if (darkTheme) Color(0xFF6DD58C) else Color(0xFF146C2E),
-    posSoft = if (darkTheme) Color(0xFF0F3D1E) else Color(0xFFC4EED0),
-    neg = if (darkTheme) Color(0xFFF28B82) else Color(0xFFB3261E),
-    negSoft = if (darkTheme) Color(0xFF4D1A17) else Color(0xFFF9DEDC),
-    warn = if (darkTheme) Color(0xFFFDD663) else Color(0xFF8A4F00),
-    warnSoft = if (darkTheme) Color(0xFF3E2D0B) else Color(0xFFFFEFC7),
+    pos = if (darkTheme) Color(0xFF5EE89A) else Color(0xFF0E8F4E),
+    posSoft = if (darkTheme) Color(0xFF0E3A23) else Color(0xFFD9F7E6),
+    neg = if (darkTheme) Color(0xFFFF7B78) else Color(0xFFD93025),
+    negSoft = if (darkTheme) Color(0xFF4B1817) else Color(0xFFFFE5E3),
+    warn = if (darkTheme) Color(0xFFFFD166) else Color(0xFFC26A00),
+    warnSoft = if (darkTheme) Color(0xFF423009) else Color(0xFFFFF0CC),
 )
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -118,14 +150,13 @@ fun RazdeliTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val materialScheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> GoogleDarkScheme
-        else -> GoogleLightScheme
+    val seedPrimary = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val sysScheme = if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        sysScheme.primary
+    } else {
+        DefaultSeedBlue
     }
-
+    val materialScheme = buildExpressiveScheme(seedPrimary = seedPrimary, darkTheme = darkTheme)
     val razdeliColors = materialScheme.toRazdeliColors(darkTheme)
 
     CompositionLocalProvider(LocalRazdeliColors provides razdeliColors) {

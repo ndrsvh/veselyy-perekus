@@ -28,10 +28,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Palette
@@ -39,7 +42,11 @@ import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -82,6 +89,8 @@ import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelStatus
 import com.razdeli.app.ocr.LocalModelUiState
+import com.razdeli.app.sync.LanSyncState
+import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.expressiveListItemShape
 import com.razdeli.app.ui.components.parseHexColor
@@ -93,6 +102,8 @@ fun SettingsScreen(
     profile: LocalProfile?,
     settings: AppSettings,
     localModelState: LocalModelUiState,
+    relaySyncState: RelaySyncState = RelaySyncState(),
+    lanSyncState: LanSyncState = LanSyncState(),
     onBack: () -> Unit,
     onUpdateProfile: (name: String, avatarSpecEncoded: String) -> Unit,
     onPickProfilePhoto: (Uri) -> Unit,
@@ -101,6 +112,11 @@ fun SettingsScreen(
     onSetDynamicColor: (Boolean) -> Unit,
     onSetRoundTo10: (Boolean) -> Unit,
     onSetSmartHabits: (Boolean) -> Unit,
+    onSetRelaySyncEnabled: (Boolean) -> Unit = {},
+    onSetLanSyncEnabled: (Boolean) -> Unit = {},
+    onUpdateRelayUrls: (List<String>) -> Unit = {},
+    onResetRelayUrls: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
     onOpenAiSheet: () -> Unit,
     onExportFile: () -> Unit,
     onImportFile: () -> Unit,
@@ -108,6 +124,7 @@ fun SettingsScreen(
     val scheme = MaterialTheme.colorScheme
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showProfileEditor by remember { mutableStateOf(false) }
+    var showRelaysDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -281,6 +298,66 @@ fun SettingsScreen(
                 }
             }
 
+            // Секция «Децентрализованная синхронизация (как в Syncthing)»
+            item(key = "sync_section") {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    SettingsSectionHeader("Синхронизация (P2P и релеи)")
+
+                    val relaySubtitle = when {
+                        !settings.relaySyncEnabled -> "Выключено, обмен только рядом или файлом"
+                        relaySyncState.syncing -> "Идёт синхронизация с релеями…"
+                        relaySyncState.lastError != null -> relaySyncState.lastError
+                        relaySyncState.reachableRelays > 0 -> "Подключено релеев: ${relaySyncState.reachableRelays} из ${relaySyncState.totalRelays} (AES-256-GCM)"
+                        else -> "Асинхронный E2EE-обмен через открытые Nostr-релеи"
+                    }
+                    SettingsToggleRow(
+                        icon = Icons.Rounded.CloudSync,
+                        title = "Авто-синк через E2EE-релеи",
+                        subtitle = relaySubtitle,
+                        checked = settings.relaySyncEnabled,
+                        onCheckedChange = onSetRelaySyncEnabled,
+                        shape = expressiveListItemShape(0, 4),
+                    )
+
+                    val lanSubtitle = when {
+                        !settings.lanSyncEnabled -> "Выключено"
+                        lanSyncState.peers.isNotEmpty() -> "Найдено друзей в этом Wi-Fi: ${lanSyncState.peers.size}"
+                        lanSyncState.running -> "Ищет друзей в локальной сети (mDNS)"
+                        else -> "Прямой обмен в одном Wi-Fi без интернета"
+                    }
+                    SettingsToggleRow(
+                        icon = Icons.Rounded.Wifi,
+                        title = "Локальный Wi-Fi (mDNS)",
+                        subtitle = lanSubtitle,
+                        checked = settings.lanSyncEnabled,
+                        onCheckedChange = onSetLanSyncEnabled,
+                        shape = expressiveListItemShape(1, 4),
+                    )
+
+                    val relayCountLabel = when {
+                        settings.relayUrls.size % 100 in 11..14 -> "${settings.relayUrls.size} адресов"
+                        settings.relayUrls.size % 10 == 1 -> "${settings.relayUrls.size} адрес"
+                        settings.relayUrls.size % 10 in 2..4 -> "${settings.relayUrls.size} адреса"
+                        else -> "${settings.relayUrls.size} адресов"
+                    }
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Dns,
+                        title = "Список Nostr-релеев",
+                        subtitle = "$relayCountLabel (можно добавить свой релей)",
+                        shape = expressiveListItemShape(2, 4),
+                        onClick = { showRelaysDialog = true },
+                    )
+
+                    SettingsActionRow(
+                        icon = Icons.Rounded.Sync,
+                        title = "Синхронизировать сейчас",
+                        subtitle = if (relaySyncState.syncing) "Обмен данными…" else "Проверить обновления по всем комнатам",
+                        shape = expressiveListItemShape(3, 4),
+                        onClick = onSyncNow,
+                    )
+                }
+            }
+
             // Секция «Резервная копия»
             item(key = "backup_section") {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -332,6 +409,126 @@ fun SettingsScreen(
             onDeletePhoto = onDeleteProfilePhoto,
         )
     }
+
+    if (showRelaysDialog) {
+        RelayListEditorDialog(
+            relays = settings.relayUrls,
+            onDismiss = { showRelaysDialog = false },
+            onSave = { updated ->
+                onUpdateRelayUrls(updated)
+                showRelaysDialog = false
+            },
+            onReset = {
+                onResetRelayUrls()
+                showRelaysDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun RelayListEditorDialog(
+    relays: List<String>,
+    onDismiss: () -> Unit,
+    onSave: (List<String>) -> Unit,
+    onReset: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    var items by remember(relays) { mutableStateOf(relays) }
+    var newUrl by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nostr-релеи (E2EE)") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Релеи хранят только зашифрованные пакеты. Можно добавить свой релей (например, домашний сервер).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                )
+                items.forEachIndexed { idx, url ->
+                    Surface(
+                        shape = expressiveListItemShape(idx, items.size),
+                        color = scheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = url,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (items.size > 1) {
+                                        items = items.filterNot { it == url }
+                                    }
+                                },
+                                enabled = items.size > 1,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Удалить релей",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = newUrl,
+                        onValueChange = { newUrl = it },
+                        placeholder = { Text("wss://relay.example.com") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FilledTonalIconButton(
+                        onClick = {
+                            val clean = newUrl.trim().trimEnd('/')
+                            if ((clean.startsWith("wss://") || clean.startsWith("ws://")) && clean !in items) {
+                                items = items + clean
+                                newUrl = ""
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = "Добавить релей")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onSave(items) }) {
+                Text("Сохранить")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onReset) {
+                    Text("Сбросить")
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Отмена")
+                }
+            }
+        },
+    )
 }
 
 @Composable

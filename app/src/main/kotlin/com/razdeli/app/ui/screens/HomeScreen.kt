@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
@@ -37,10 +38,16 @@ import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -83,6 +90,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
+import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.StatusRingIcon
@@ -91,6 +99,7 @@ import com.razdeli.app.ui.components.parseHexColor
 import com.razdeli.app.ui.theme.AvatarPaletteHex
 import com.razdeli.app.ui.theme.LocalRazdeliColors
 import com.razdeli.domain.balance.BalanceSummary
+import com.razdeli.domain.balance.OptimalSettlementSolver
 import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.MemberState
 import com.razdeli.domain.crdt.ReceiptState
@@ -116,6 +125,8 @@ fun HomeScreen(
     balanceSummary: BalanceSummary?,
     presentMemberIds: Set<String>,
     nearbyPeersCount: Int,
+    relaySyncState: RelaySyncState = RelaySyncState(),
+    lanPeersCount: Int = 0,
     localAiReady: Boolean,
     onOpenSettings: () -> Unit,
     onOpenAiSheet: () -> Unit,
@@ -164,6 +175,12 @@ fun HomeScreen(
     val sortedReceipts = remember(state.receipts) {
         state.receipts.values.sortedByDescending { it.purchasedAtMs }
     }
+    val totalSpentMinor = remember(sortedReceipts) {
+        sortedReceipts.sumOf { it.totalMinor }
+    }
+    val optimalTransferCount = remember(summary.memberBalancesMinor) {
+        OptimalSettlementSolver.solve(summary.memberBalancesMinor).size
+    }
 
     Scaffold(
         modifier = Modifier
@@ -182,17 +199,24 @@ fun HomeScreen(
                 title = {
                     Surface(
                         shape = CircleShape,
-                        color = scheme.surfaceContainerHigh,
+                        color = scheme.surfaceContainerLowest,
                         onClick = { showGroupsSheet = true },
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
+                            modifier = Modifier.padding(start = 12.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.primary)
+                            )
                             Text(
                                 text = state.name.ifEmpty { "Весёлый перекус" },
                                 style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
                                 color = scheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -201,41 +225,74 @@ fun HomeScreen(
                                 imageVector = Icons.Rounded.ExpandMore,
                                 contentDescription = "Мои комнаты",
                                 tint = scheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }
                 },
                 actions = {
-                    FilledTonalButton(
+                    val syncOnline = nearbyPeersCount > 0 || lanPeersCount > 0 ||
+                        (relaySyncState.enabled && relaySyncState.reachableRelays > 0)
+                    Surface(
+                        shape = CircleShape,
+                        color = if (syncOnline) scheme.primaryContainer else scheme.surfaceContainerLowest,
                         onClick = onOpenSync,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                         modifier = Modifier.height(38.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WifiTethering,
-                            contentDescription = null,
-                            modifier = Modifier.size(17.dp),
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = if (nearbyPeersCount > 0) "Рядом ($nearbyPeersCount)" else "Рядом",
-                            style = MaterialTheme.typography.labelLarge,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            if (relaySyncState.syncing) {
+                                CircularProgressIndicator(
+                                    strokeWidth = 2.dp,
+                                    color = scheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            } else {
+                                val syncIcon = when {
+                                    nearbyPeersCount > 0 -> Icons.Rounded.WifiTethering
+                                    lanPeersCount > 0 -> Icons.Rounded.Wifi
+                                    relaySyncState.enabled && relaySyncState.reachableRelays > 0 -> Icons.Rounded.CloudDone
+                                    else -> Icons.Rounded.Sync
+                                }
+                                Icon(
+                                    imageVector = syncIcon,
+                                    contentDescription = null,
+                                    tint = if (syncOnline) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                            val syncLabel = when {
+                                relaySyncState.syncing -> "Синк"
+                                nearbyPeersCount > 0 -> "Рядом ($nearbyPeersCount)"
+                                lanPeersCount > 0 -> "Wi-Fi ($lanPeersCount)"
+                                else -> "Синк"
+                            }
+                            Text(
+                                text = syncLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (syncOnline) scheme.onPrimaryContainer else scheme.onSurface,
+                            )
+                        }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    // Фирменная круглая/экспрессивная аватарка профиля справа — вход в Настройки (как во всех Google apps)
                     if (profile != null) {
                         Box(
                             modifier = Modifier
                                 .padding(end = 12.dp)
+                                .size(40.dp)
                                 .clip(CircleShape)
+                                .border(2.dp, scheme.primary.copy(alpha = 0.55f), CircleShape)
+                                .padding(2.dp)
                                 .clickable(onClick = onOpenSettings),
+                            contentAlignment = Alignment.Center,
                         ) {
                             MemberAvatar(
                                 name = profile.displayName,
                                 colorHex = profile.avatarColorHex,
-                                size = 38.dp,
+                                size = 34.dp,
                                 memberId = profile.memberId,
                             )
                         }
@@ -271,8 +328,19 @@ fun HomeScreen(
                             members = state.members.values.toList(),
                             presentMemberIds = presentMemberIds,
                             onTogglePresence = onTogglePresence,
+                            onOpenSettle = onOpenSettle,
                         )
                     }
+                }
+
+                // Expressive Bento-полоска ключевых цифр комнаты
+                item(key = "bento_stats") {
+                    BentoQuickStatsRow(
+                        receiptCount = sortedReceipts.size,
+                        totalSpentMinor = totalSpentMinor,
+                        transferCount = optimalTransferCount,
+                        onOpenSettle = onOpenSettle,
+                    )
                 }
 
                 item(key = "balances") {
@@ -347,16 +415,23 @@ fun HomeScreen(
                     )
             )
 
-            // Единая цельная плавающая панель Google Material 3 Expressive (одинаковая форма, высота и ритм)
+            // Выразительный контрастный плавающий док Android 16 (тёмный обсидиан на светлой теме,
+            // объёмный графитовый с тонким контуром на тёмной)
+            val isDark = LocalRazdeliColors.current.isDark
+            val dockContainer = if (isDark) scheme.surfaceContainerHigh else scheme.inverseSurface
+            val dockIconTint = if (isDark) scheme.onSurface else scheme.inverseOnSurface
             Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .then(
+                        if (isDark) Modifier.border(1.dp, scheme.outlineVariant.copy(alpha = 0.6f), CircleShape)
+                        else Modifier
+                    ),
                 shape = CircleShape,
-                color = scheme.surfaceContainerHigh,
-                tonalElevation = 4.dp,
-                shadowElevation = 8.dp,
+                color = dockContainer,
+                shadowElevation = 14.dp,
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -370,7 +445,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.PhotoLibrary,
                             contentDescription = "Скриншот из галереи",
-                            tint = scheme.onSurfaceVariant,
+                            tint = dockIconTint.copy(alpha = 0.86f),
                         )
                     }
                     IconButton(
@@ -380,7 +455,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.EditNote,
                             contentDescription = "Ввести вручную",
-                            tint = scheme.onSurfaceVariant,
+                            tint = dockIconTint.copy(alpha = 0.86f),
                         )
                     }
                     IconButton(
@@ -390,7 +465,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Настройки",
-                            tint = scheme.onSurfaceVariant,
+                            tint = dockIconTint.copy(alpha = 0.86f),
                         )
                     }
 
@@ -399,6 +474,10 @@ fun HomeScreen(
                     Button(
                         onClick = onQuickScanCamera,
                         shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = scheme.primary,
+                            contentColor = scheme.onPrimary,
+                        ),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
                         modifier = Modifier.height(48.dp),
                     ) {
@@ -411,6 +490,7 @@ fun HomeScreen(
                         Text(
                             text = "Снять чек",
                             style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
                         )
                     }
                 }
@@ -724,188 +804,252 @@ private fun TurnHeroCard(
     members: List<MemberState>,
     presentMemberIds: Set<String>,
     onTogglePresence: (String) -> Unit,
+    onOpenSettle: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val colors = LocalRazdeliColors.current
+    val isDark = colors.isDark
     val burstShape = MaterialShapes.SoftBurst.toShape()
     val cloverShape = MaterialShapes.Clover4Leaf.toShape()
     val haloShape = MaterialShapes.Cookie9Sided.toShape()
-    val balanceColor = when {
-        suggestedBalance < 0L -> colors.neg
-        suggestedBalance > 0L -> colors.pos
-        else -> scheme.onSurface
+
+    val heroBgBrush = if (isDark) {
+        Brush.linearGradient(
+            listOf(
+                scheme.primaryContainer,
+                scheme.secondaryContainer,
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                scheme.primary,
+                scheme.secondary,
+            )
+        )
     }
+    val heroFg = if (isDark) scheme.onPrimaryContainer else Color.White
+    val heroFgMuted = heroFg.copy(alpha = 0.78f)
+    val heroGlass = if (isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.18f)
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(34.dp),
-        color = scheme.primaryContainer,
-        contentColor = scheme.onPrimaryContainer,
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(32.dp))
+            .background(heroBgBrush)
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Органические геометрические акценты Google Material 3 Expressive на фоне карточки
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 34.dp, y = (-30).dp)
-                    .size(164.dp)
-                    .clip(burstShape)
-                    .background(scheme.primary.copy(alpha = 0.12f))
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .offset(x = (-24).dp, y = 26.dp)
-                    .size(110.dp)
-                    .clip(cloverShape)
-                    .background(scheme.tertiary.copy(alpha = 0.11f))
-            )
+        // Органические геометрические акценты Android 16 Material 3 Expressive
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 40.dp, y = (-34).dp)
+                .size(182.dp)
+                .clip(burstShape)
+                .background(Color.White.copy(alpha = if (isDark) 0.08f else 0.14f))
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .offset(x = (-28).dp, y = 30.dp)
+                .size(124.dp)
+                .clip(cloverShape)
+                .background(Color.White.copy(alpha = if (isDark) 0.06f else 0.10f))
+        )
 
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+        Column(
+            modifier = Modifier.padding(top = 18.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            // Верхняя полоса бейджей
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Верхняя полоса бейджей
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = scheme.surface.copy(alpha = 0.62f),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Payments,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(
-                                text = "Очередь платить",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = scheme.onSurface,
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "За столом ${presentMemberIds.size} из ${members.size}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
-                    )
-                }
-
-                // Центральный блок: крупная аватарка в мягком ореоле + имя + контрастная пилюля суммы
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                Surface(
+                    shape = CircleShape,
+                    color = heroGlass,
                 ) {
                     Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(haloShape)
-                                .background(scheme.surface.copy(alpha = 0.45f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            MemberAvatar(
-                                name = suggestedMember.displayName,
-                                colorHex = suggestedMember.avatarColorHex,
-                                size = 62.dp,
-                                memberId = suggestedMember.memberId,
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = suggestedMember.displayName,
-                                style = MaterialTheme.typography.displaySmall,
-                                color = scheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = if (suggestedBalance < 0L) "Наибольший минус" else "Все в расчёте",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
-                                maxLines = 1,
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = scheme.surface.copy(alpha = 0.88f),
-                    ) {
-                        FormattedMoneyText(
-                            minor = suggestedBalance,
-                            withSign = true,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = balanceColor,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        Icon(
+                            imageVector = Icons.Rounded.Payments,
+                            contentDescription = null,
+                            tint = heroFg,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Очередь платить",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = heroFg,
                         )
                     }
                 }
 
-                // Вложенный тональный лоток «За столом» с нативными FilterChip
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = scheme.surface.copy(alpha = 0.36f),
+                    shape = CircleShape,
+                    color = heroGlass,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    Text(
+                        text = "За столом ${presentMemberIds.size} из ${members.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = heroFg,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
+                }
+            }
+
+            // Главный фокус: крупная аватарка в ореоле + имя (без тесноты)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(74.dp)
+                        .clip(haloShape)
+                        .background(Color.White.copy(alpha = if (isDark) 0.14f else 0.24f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MemberAvatar(
+                        name = suggestedMember.displayName,
+                        colorHex = suggestedMember.avatarColorHex,
+                        size = 62.dp,
+                        memberId = suggestedMember.memberId,
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = suggestedMember.displayName,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = heroFg,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (suggestedBalance < 0L) "Наибольший минус в компании" else "Все сейчас в расчёте",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = heroFgMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            // Выделенная скульптурная панель суммы + быстрый переход к расчёту
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                shape = RoundedCornerShape(22.dp),
+                color = if (isDark) scheme.surface.copy(alpha = 0.52f) else Color.White.copy(alpha = 0.96f),
+                onClick = onOpenSettle,
+            ) {
+                val amountColor = when {
+                    suggestedBalance < 0L -> colors.neg
+                    suggestedBalance > 0L -> colors.pos
+                    else -> scheme.onSurface
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 13.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "Текущий баланс",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant,
+                        )
+                        FormattedMoneyText(
+                            minor = suggestedBalance,
+                            withSign = true,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = amountColor,
+                        )
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.primaryContainer,
                     ) {
-                        members.forEach { member ->
-                            val on = member.memberId in presentMemberIds
-                            FilterChip(
-                                selected = on,
-                                onClick = { onTogglePresence(member.memberId) },
-                                label = {
-                                    Text(
-                                        text = member.displayName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                    )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(
+                                text = "Закрыть",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = scheme.onPrimaryContainer,
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Горизонтальная лента «За столом» без обрезки внутри рамки
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                members.forEach { member ->
+                    val on = member.memberId in presentMemberIds
+                    Surface(
+                        shape = CircleShape,
+                        color = if (on) {
+                            if (isDark) scheme.primary else Color.White
+                        } else {
+                            heroGlass
+                        },
+                        onClick = { onTogglePresence(member.memberId) },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (on) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = if (isDark) scheme.onPrimary else scheme.primary,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                            Text(
+                                text = member.displayName,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (on) {
+                                    if (isDark) scheme.onPrimary else Color(0xFF141824)
+                                } else {
+                                    heroFgMuted
                                 },
-                                leadingIcon = if (on) {
-                                    {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    }
-                                } else null,
-                                shape = CircleShape,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = scheme.surface,
-                                    selectedLabelColor = scheme.onSurface,
-                                    selectedLeadingIconColor = scheme.primary,
-                                    containerColor = Color.Transparent,
-                                    labelColor = scheme.onPrimaryContainer.copy(alpha = 0.75f),
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = on,
-                                    borderColor = scheme.onPrimaryContainer.copy(alpha = 0.24f),
-                                    selectedBorderColor = Color.Transparent,
-                                ),
                             )
                         }
                     }
@@ -913,6 +1057,129 @@ private fun TurnHeroCard(
             }
         }
     }
+}
+
+@Composable
+private fun BentoQuickStatsRow(
+    receiptCount: Int,
+    totalSpentMinor: Long,
+    transferCount: Int,
+    onOpenSettle: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(24.dp),
+            color = scheme.surfaceContainerLow,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(scheme.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ReceiptLong,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = MoneyMath.formatRubles(totalSpentMinor),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = formatReceiptsCountRu(receiptCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(24.dp),
+            color = scheme.surfaceContainerLow,
+            onClick = onOpenSettle,
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(11.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(scheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = null,
+                        tint = scheme.onSecondaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (transferCount == 0) "Всё закрыто" else formatTransfersCountRu(transferCount),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = if (transferCount == 0) "Долгов нет" else "Оптимум расчёта",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatReceiptsCountRu(n: Int): String {
+    val mod100 = n % 100
+    val mod10 = n % 10
+    val word = when {
+        mod100 in 11..14 -> "чеков"
+        mod10 == 1 -> "чек"
+        mod10 in 2..4 -> "чека"
+        else -> "чеков"
+    }
+    return "$n $word"
+}
+
+private fun formatTransfersCountRu(n: Int): String {
+    val mod100 = n % 100
+    val mod10 = n % 10
+    val word = when {
+        mod100 in 11..14 -> "переводов"
+        mod10 == 1 -> "перевод"
+        mod10 in 2..4 -> "перевода"
+        else -> "переводов"
+    }
+    return "$n $word"
 }
 
 @Composable
@@ -980,6 +1247,11 @@ private fun BalancesCardSection(
                     bal < 0L -> colors.neg
                     else -> scheme.onSurfaceVariant
                 }
+                val balPillBg = when {
+                    bal > 0L -> colors.posSoft
+                    bal < 0L -> colors.negSoft
+                    else -> scheme.surfaceContainer
+                }
                 val barFraction = (abs(bal).toFloat() / maxAbsBalance.toFloat()).coerceIn(0f, 1f)
 
                 Surface(
@@ -1003,49 +1275,67 @@ private fun BalancesCardSection(
                             MemberAvatar(
                                 name = member.displayName,
                                 colorHex = member.avatarColorHex,
-                                size = 40.dp,
+                                size = 42.dp,
                                 memberId = member.memberId,
                             )
-                            Text(
-                                text = member.displayName,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (member.memberId == myMemberId) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = scheme.secondaryContainer,
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     Text(
-                                        text = "вы",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = scheme.onSecondaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        text = member.displayName,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
+                                    if (member.memberId == myMemberId) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = scheme.primaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "вы",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = scheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+                                            )
+                                        }
+                                    }
                                 }
+                                LinearProgressIndicator(
+                                    progress = { if (bal == 0L) 0f else barFraction },
+                                    color = balColor,
+                                    trackColor = scheme.surfaceContainerHigh,
+                                    strokeCap = StrokeCap.Round,
+                                    gapSize = 0.dp,
+                                    drawStopIndicator = {},
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.76f)
+                                        .height(5.dp),
+                                )
                             }
                         }
 
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = balPillBg,
                         ) {
-                            LinearProgressIndicator(
-                                progress = { if (bal == 0L) 0f else barFraction },
-                                color = balColor,
-                                trackColor = scheme.surfaceContainerHighest,
-                                strokeCap = StrokeCap.Round,
-                                modifier = Modifier
-                                    .width(42.dp)
-                                    .height(5.dp),
-                            )
                             FormattedMoneyText(
                                 minor = bal,
                                 withSign = true,
-                                fontSize = 15.sp,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Bold,
                                 color = balColor,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             )
                         }
                     }
@@ -1132,7 +1422,7 @@ private fun ReceiptsCardSection(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = "Платил $payerName, $dateText",
+                                        text = "$payerName, $dateText",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -1147,24 +1437,42 @@ private fun ReceiptsCardSection(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Column(horizontalAlignment = Alignment.End) {
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
                                     FormattedMoneyText(
                                         minor = receipt.totalMinor,
                                         fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = scheme.onSurface,
                                     )
                                     if (unassigned > 0) {
-                                        Text(
-                                            text = "Осталось $unassigned",
-                                            color = colors.warn,
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.warnSoft,
+                                        ) {
+                                            Text(
+                                                text = "Осталось $unassigned",
+                                                color = colors.warn,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
                                     } else if (myShare > 0L) {
-                                        Text(
-                                            text = "вы ${MoneyMath.formatRubles(myShare)}",
-                                            color = scheme.onSurfaceVariant,
-                                            style = MaterialTheme.typography.labelMedium,
-                                        )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = colors.posSoft,
+                                        ) {
+                                            Text(
+                                                text = "вы ${MoneyMath.formatRubles(myShare)}",
+                                                color = colors.pos,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
                                     }
                                 }
                                 Icon(
@@ -1185,7 +1493,7 @@ private fun ReceiptsCardSection(
 private fun formatReceiptDateFast(epochMs: Long): String {
     val diffHours = (System.currentTimeMillis() - epochMs) / (1000L * 60 * 60)
     return if (diffHours < 24) {
-        "сегодня в ${TIME_FMT.get()!!.format(Date(epochMs))}"
+        TIME_FMT.get()!!.format(Date(epochMs))
     } else {
         DAY_FMT.get()!!.format(Date(epochMs))
     }

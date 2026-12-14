@@ -3,6 +3,7 @@ package com.razdeli.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import android.content.Context
 import android.net.Uri
 import com.razdeli.app.data.AppPreferences
 import com.razdeli.app.data.AppSettings
@@ -15,9 +16,14 @@ import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelUiState
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
+import com.razdeli.app.sync.BackgroundSyncWorker
+import com.razdeli.app.sync.LanMdnsSyncManager
+import com.razdeli.app.sync.LanSyncState
 import com.razdeli.app.sync.NearbyMode
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.NearbyRoomState
+import com.razdeli.app.sync.NostrRelaySyncManager
+import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.domain.balance.BalanceSummary
 import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.ReceiptAdjustmentData
@@ -39,17 +45,19 @@ sealed interface AppScreen {
     data object Settings : AppScreen
 }
 
-enum class SyncSheetTab { NEARBY, FILE }
+enum class SyncSheetTab { AUTO, NEARBY, FILE }
 enum class SyncSheetRole { HOST, GUEST }
 
 data class SyncSheetState(
-    val tab: SyncSheetTab = SyncSheetTab.NEARBY,
+    val tab: SyncSheetTab = SyncSheetTab.AUTO,
     val role: SyncSheetRole = SyncSheetRole.HOST,
 )
 
 class RazdeliAppViewModel(
     val repository: RazdeliRepository,
     val nearby: NearbyRoomManager,
+    val relaySync: NostrRelaySyncManager,
+    val lanSync: LanMdnsSyncManager,
     val modelManager: LocalModelManager,
     val vlmEngine: LocalVlmReceiptEngine,
     val photoStore: ReceiptPhotoStore,
@@ -63,6 +71,8 @@ class RazdeliAppViewModel(
     val presentMemberIds: StateFlow<Set<String>> = repository.presentMemberIds
     val balanceSummary: StateFlow<BalanceSummary?> = repository.activeBalanceSummary
     val nearbyState: StateFlow<NearbyRoomState> = nearby.state
+    val relaySyncState: StateFlow<RelaySyncState> = relaySync.state
+    val lanSyncState: StateFlow<LanSyncState> = lanSync.state
     val localModelState: StateFlow<LocalModelUiState> = modelManager.state
     val settings: StateFlow<AppSettings> = preferences.settings
 
@@ -129,12 +139,84 @@ class RazdeliAppViewModel(
                 }
             }
         }
+        relaySync.onRemoteEventsImported = { _, added ->
+            if (added > 0) {
+                showToast("Прилетело обновление по сети (+$added)")
+            }
+        }
+        lanSync.onRemoteEventsImported = { added, peerName ->
+            if (added > 0) {
+                showToast("Обновлено по Wi-Fi от $peerName (+$added)")
+            }
+        }
+    }
+
+    fun onAppForeground() {
+        lanSync.startIfEnabled()
+        if (preferences.settings.value.relaySyncEnabled) {
+            relaySync.triggerSyncAsync()
+        }
+    }
+
+    fun onAppBackground() {
+        lanSync.stop()
     }
 
     fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
     fun setDynamicColor(enabled: Boolean) = preferences.setDynamicColor(enabled)
     fun setRoundTransfersTo10(enabled: Boolean) = preferences.setRoundTransfersTo10(enabled)
     fun setSmartHabitsEnabled(enabled: Boolean) = preferences.setSmartHabitsEnabled(enabled)
+
+    fun setRelaySyncEnabled(context: Context, enabled: Boolean) {
+        preferences.setRelaySyncEnabled(enabled)
+        relaySync.refreshConfigState()
+        if (enabled) {
+            BackgroundSyncWorker.schedule(context)
+            syncNow(forceFullPull = true)
+        } else {
+            BackgroundSyncWorker.cancel(context)
+        }
+    }
+
+    fun setLanSyncEnabled(enabled: Boolean) {
+        preferences.setLanSyncEnabled(enabled)
+        if (enabled) {
+            lanSync.startIfEnabled()
+        } else {
+            lanSync.stop()
+        }
+    }
+
+    fun updateRelayUrls(urls: List<String>) {
+        preferences.setRelayUrls(urls)
+        relaySync.refreshConfigState()
+        if (preferences.settings.value.relaySyncEnabled) {
+            syncNow(forceFullPull = true)
+        }
+    }
+
+    fun resetRelayUrls() {
+        preferences.resetRelayUrls()
+        relaySync.refreshConfigState()
+        if (preferences.settings.value.relaySyncEnabled) {
+            syncNow(forceFullPull = true)
+        }
+    }
+
+    fun syncNow(forceFullPull: Boolean = false) {
+        lanSync.syncWithAllKnownPeersNow()
+        viewModelScope.launch {
+            val outcome = relaySync.syncAllNow(forceFullPull = forceFullPull)
+            val msg = when {
+                !preferences.settings.value.relaySyncEnabled -> "Авто-синк через релеи выключен"
+                outcome.error != null -> outcome.error
+                outcome.importedEvents > 0 -> "Подтянуто обновлений: +${outcome.importedEvents} (${outcome.reachableRelays}/${outcome.totalRelays} релеев)"
+                outcome.pushedEvents > 0 -> "Отправлено в релеи: ${outcome.pushedEvents} (${outcome.reachableRelays}/${outcome.totalRelays})"
+                else -> "Всё актуально (${outcome.reachableRelays} из ${outcome.totalRelays} релеев)"
+            }
+            showToast(msg)
+        }
+    }
 
     fun updateMyProfile(displayName: String, avatarSpecEncoded: String) {
         val me = profile.value ?: return
@@ -190,7 +272,7 @@ class RazdeliAppViewModel(
         _screen.value = target
     }
 
-    fun openSyncSheet(tab: SyncSheetTab = SyncSheetTab.NEARBY, role: SyncSheetRole = SyncSheetRole.HOST) {
+    fun openSyncSheet(tab: SyncSheetTab = SyncSheetTab.AUTO, role: SyncSheetRole = SyncSheetRole.HOST) {
         _syncSheet.value = SyncSheetState(tab, role)
     }
 
@@ -252,6 +334,8 @@ class RazdeliAppViewModel(
             val nearbyMode = nearbyState.value.mode
             if (nearbyMode == NearbyMode.HOSTING || nearbyMode == NearbyMode.CONNECTED_AS_GUEST) {
                 showToast("Чек сохранён и отправлен в комнату")
+            } else if (preferences.settings.value.relaySyncEnabled) {
+                showToast("Чек сохранён, синхронизируется с друзьями")
             } else {
                 openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST)
                 showToast("Чек сохранён, можно раздать рядом")
@@ -277,6 +361,7 @@ class RazdeliAppViewModel(
     fun deleteGroup(groupId: String) {
         val removedReceipts = repository.deleteGroup(groupId)
         removedReceipts.forEach { photoStore.deletePhoto(it) }
+        preferences.clearGroupSyncMetadata(groupId)
         if (repository.groups.value.isEmpty()) {
             navigateTo(AppScreen.Onboarding, back = true)
         }
@@ -380,12 +465,15 @@ class RazdeliAppViewModel(
     override fun onCleared() {
         super.onCleared()
         nearby.stop()
+        lanSync.stop()
         vlmEngine.close()
     }
 
     class Factory(
         private val repository: RazdeliRepository,
         private val nearby: NearbyRoomManager,
+        private val relaySync: NostrRelaySyncManager,
+        private val lanSync: LanMdnsSyncManager,
         private val modelManager: LocalModelManager,
         private val vlmEngine: LocalVlmReceiptEngine,
         private val photoStore: ReceiptPhotoStore,
@@ -394,6 +482,16 @@ class RazdeliAppViewModel(
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            RazdeliAppViewModel(repository, nearby, modelManager, vlmEngine, photoStore, avatarStore, preferences) as T
+            RazdeliAppViewModel(
+                repository,
+                nearby,
+                relaySync,
+                lanSync,
+                modelManager,
+                vlmEngine,
+                photoStore,
+                avatarStore,
+                preferences,
+            ) as T
     }
 }

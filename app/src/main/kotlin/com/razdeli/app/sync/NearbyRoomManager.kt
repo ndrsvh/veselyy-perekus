@@ -101,7 +101,7 @@ class NearbyRoomManager(
     private var hostEndpointId: String? = null
 
     init {
-        repository.onLocalEventsAppended = { groupId, newEvents ->
+        repository.addLocalEventsListener { groupId, newEvents ->
             onLocalEventsCreated(groupId, newEvents)
         }
     }
