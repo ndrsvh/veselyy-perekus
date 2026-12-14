@@ -1,0 +1,2477 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Razdeli — прототип интерфейса</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", system-ui, sans-serif;
+    --spring: cubic-bezier(0.32, 0.72, 0, 1);
+    --spring-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+    /* Dark (Apple Graphite + Linear Craft) */
+    --stage-bg: #050507;
+    --bg: #000000;
+    --surface-1: #121215;
+    --surface-2: #1C1C21;
+    --surface-3: #26262D;
+    --surface-press: #222229;
+    --glass: rgba(20, 20, 24, 0.76);
+    --glass-pill: rgba(26, 26, 32, 0.84);
+    --hairline: rgba(255, 255, 255, 0.08);
+    --hairline-strong: rgba(255, 255, 255, 0.15);
+    --specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.12);
+
+    --text: #F5F5F7;
+    --text-2: #9898A2;
+    --text-3: #63636D;
+
+    --cta-bg: #F5F5F7;
+    --cta-text: #0B0B0D;
+    --accent: #6E7BF2;
+    --accent-soft: rgba(110, 123, 242, 0.16);
+    --accent-ring: rgba(110, 123, 242, 0.42);
+
+    --pos: #34D374;
+    --pos-soft: rgba(52, 211, 116, 0.13);
+    --neg: #FF5C5C;
+    --neg-soft: rgba(255, 92, 92, 0.13);
+    --warn: #FFB340;
+    --warn-soft: rgba(255, 179, 64, 0.14);
+
+    --phone-border: rgba(255, 255, 255, 0.13);
+    --phone-shadow:
+      0 0 0 1px rgba(255, 255, 255, 0.10),
+      0 40px 100px rgba(0, 0, 0, 0.82),
+      0 12px 32px rgba(0, 0, 0, 0.5);
+    --card-shadow: 0 2px 12px rgba(0, 0, 0, 0.24);
+  }
+
+  [data-theme="light"] {
+    --stage-bg: #E9EAEF;
+    --bg: #F2F2F7;
+    --surface-1: #FFFFFF;
+    --surface-2: #F4F4F8;
+    --surface-3: #E6E6EE;
+    --surface-press: #ECECF2;
+    --glass: rgba(242, 242, 247, 0.80);
+    --glass-pill: rgba(255, 255, 255, 0.86);
+    --hairline: rgba(15, 23, 42, 0.075);
+    --hairline-strong: rgba(15, 23, 42, 0.14);
+    --specular: inset 0 0.5px 0 rgba(255, 255, 255, 0.95);
+
+    --text: #111114;
+    --text-2: #686873;
+    --text-3: #9A9AA6;
+
+    --cta-bg: #111114;
+    --cta-text: #FFFFFF;
+    --accent: #5562E6;
+    --accent-soft: rgba(85, 98, 230, 0.10);
+    --accent-ring: rgba(85, 98, 230, 0.36);
+
+    --pos: #169C4B;
+    --pos-soft: rgba(22, 156, 75, 0.10);
+    --neg: #E03A3A;
+    --neg-soft: rgba(224, 58, 58, 0.09);
+    --warn: #C77700;
+    --warn-soft: rgba(199, 119, 0, 0.11);
+
+    --phone-border: rgba(17, 17, 20, 0.09);
+    --phone-shadow:
+      0 0 0 1px rgba(17, 17, 20, 0.08),
+      0 34px 90px rgba(17, 24, 39, 0.16),
+      0 8px 24px rgba(17, 24, 39, 0.06);
+    --card-shadow: 0 2px 12px rgba(17, 24, 39, 0.04);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: var(--font);
+    background: var(--stage-bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .stage {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 18px 16px 24px;
+    gap: 14px;
+    background-image: radial-gradient(640px 320px at 50% 0%, rgba(110, 123, 242, 0.12), transparent 72%);
+  }
+
+  /* Внешняя капсула переключения демо-профиля */
+  .demo-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    max-width: 420px;
+    width: 100%;
+    padding: 5px 6px 5px 12px;
+    background: var(--glass-pill);
+    backdrop-filter: blur(20px) saturate(160%);
+    -webkit-backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid var(--hairline);
+    box-shadow: var(--specular), var(--card-shadow);
+    border-radius: 999px;
+  }
+
+  .demo-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
+    margin-right: 4px;
+  }
+
+  .profile-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px 0 7px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.2s var(--spring);
+  }
+  .profile-pill:hover { color: var(--text); }
+  .profile-pill.active {
+    background: var(--surface-2);
+    color: var(--text);
+    box-shadow: var(--specular), 0 1px 4px rgba(0, 0, 0, 0.16);
+  }
+  .profile-pill:active { transform: scale(0.95); }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .theme-toggle {
+    margin-left: auto;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: none;
+    background: var(--surface-2);
+    color: var(--text-2);
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s var(--spring);
+  }
+  .theme-toggle:hover { color: var(--text); }
+  .theme-toggle:active { transform: scale(0.9); }
+
+  /* Смартфон */
+  .phone {
+    width: 100%;
+    max-width: 393px;
+    height: 812px;
+    max-height: calc(100vh - 86px);
+    min-height: 620px;
+    background: var(--bg);
+    border-radius: 44px;
+    box-shadow: var(--phone-shadow);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  @media (max-width: 480px) {
+    .stage { padding: 8px 0 0; gap: 8px; background: var(--bg); }
+    .demo-bar { border-radius: 0; border-left: none; border-right: none; max-width: 100%; }
+    .phone {
+      max-width: 100%;
+      height: calc(100vh - 58px);
+      max-height: none;
+      border-radius: 0;
+      box-shadow: none;
+    }
+  }
+
+  /* Контейнер экранов с плавной навигацией */
+  .screen-host {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .screen {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    will-change: transform, opacity;
+  }
+
+  .screen.enter-push {
+    animation: pushIn 0.34s var(--spring) both;
+  }
+  .screen.enter-pop {
+    animation: popIn 0.3s var(--spring) both;
+  }
+
+  @keyframes pushIn {
+    from { transform: translateX(34px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes popIn {
+    from { transform: translateX(-22px); opacity: 0.4; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+
+  /* Верхняя стеклянная панель (схлопывается при скролле) */
+  .nav-bar {
+    position: sticky;
+    top: 0;
+    z-index: 15;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 18px 12px;
+    background: transparent;
+    border-bottom: 0.5px solid transparent;
+    transition: background 0.22s ease, border-color 0.22s ease, backdrop-filter 0.22s ease;
+    gap: 10px;
+    min-height: 58px;
+  }
+
+  .nav-bar.scrolled,
+  .nav-bar.solid {
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    border-bottom-color: var(--hairline);
+  }
+
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nav-compact-title {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    opacity: 0;
+    transform: translateY(4px);
+    transition: all 0.2s var(--spring);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nav-bar.scrolled .nav-compact-title,
+  .nav-bar.solid .nav-compact-title {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  /* Кнопки-капсулы Apple */
+  .pill-btn {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 0.5px solid var(--hairline-strong);
+    background: var(--surface-2);
+    box-shadow: var(--specular);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-family: inherit;
+    transition: transform 0.16s var(--spring), background 0.15s ease;
+    flex-shrink: 0;
+  }
+  .pill-btn:active { transform: scale(0.94); }
+  .pill-btn.circle { width: 34px; padding: 0; }
+  .pill-btn.cta {
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    border-color: transparent;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+  }
+  .pill-btn.accent {
+    background: var(--accent);
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.3), 0 4px 14px rgba(110, 123, 242, 0.35);
+  }
+
+  /* Скролл-зона */
+  .scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 18px 112px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    scrollbar-width: none;
+  }
+  .scroll::-webkit-scrollbar { display: none; }
+
+  /* Large Title (Apple HIG) */
+  .large-header {
+    padding: 2px 2px 0;
+  }
+  .large-title {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.032em;
+    line-height: 1.1;
+    margin: 0;
+  }
+  .large-sub {
+    font-size: 14px;
+    color: var(--text-2);
+    margin-top: 4px;
+    font-weight: 400;
+  }
+
+  /* Герой-карточка «Сегодня платит» (Apple Wallet style) */
+  .turn-card {
+    position: relative;
+    border-radius: 26px;
+    background: var(--surface-1);
+    border: 0.5px solid var(--hairline);
+    box-shadow: var(--specular), var(--card-shadow);
+    padding: 20px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    isolation: isolate;
+  }
+
+  .turn-glow {
+    position: absolute;
+    inset: -40px -20px auto -20px;
+    height: 170px;
+    pointer-events: none;
+    z-index: -1;
+    opacity: 0.24;
+    filter: blur(36px);
+    transition: background 0.55s ease;
+  }
+  [data-theme="light"] .turn-glow { opacity: 0.16; }
+
+  .turn-kicker {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-2);
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .live-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    transition: background 0.4s ease;
+  }
+
+  .turn-body {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .turn-person {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+
+  .avatar {
+    width: 44px;
+    height: 44px;
+    border-radius: 15px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: 0.01em;
+    flex-shrink: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 16px rgba(0, 0, 0, 0.22);
+  }
+  .avatar.sm { width: 32px; height: 32px; border-radius: 11px; font-size: 12px; box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.25); }
+  .avatar.xs { width: 20px; height: 20px; border-radius: 7px; font-size: 9px; box-shadow: none; }
+
+  .turn-name {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.08;
+  }
+
+  .turn-caption {
+    font-size: 13px;
+    color: var(--text-2);
+    margin-top: 3px;
+  }
+
+  .turn-money {
+    font-size: 24px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+  .turn-money.neg { color: var(--neg); }
+  .turn-money.pos { color: var(--pos); }
+
+  .kop {
+    font-size: 0.72em;
+    opacity: 0.65;
+    font-weight: 600;
+  }
+  .cur {
+    font-size: 0.78em;
+    opacity: 0.72;
+    font-weight: 600;
+    margin-left: 2px;
+  }
+
+  .present-bar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 14px;
+    border-top: 0.5px solid var(--hairline);
+  }
+
+  .present-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-3);
+    margin-right: 4px;
+  }
+
+  .presence-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px 0 8px;
+    border-radius: 999px;
+    border: 0.5px solid var(--hairline);
+    background: transparent;
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    font-family: inherit;
+    transition: all 0.2s var(--spring);
+  }
+  .presence-chip:active { transform: scale(0.93); }
+  .presence-chip.on {
+    background: var(--surface-2);
+    border-color: var(--hairline-strong);
+    color: var(--text);
+    box-shadow: var(--specular);
+  }
+
+  /* Группированные карточки Apple Inset Grouped */
+  .group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 8px;
+  }
+
+  .group-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-2);
+    letter-spacing: -0.01em;
+    margin: 0;
+  }
+
+  .text-link {
+    background: none;
+    border: none;
+    padding: 0;
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-family: inherit;
+    transition: opacity 0.15s ease;
+  }
+  .text-link:active { opacity: 0.55; }
+
+  .card-group {
+    background: var(--surface-1);
+    border: 0.5px solid var(--hairline);
+    border-radius: 22px;
+    box-shadow: var(--specular), var(--card-shadow);
+    overflow: hidden;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 13px 16px;
+    position: relative;
+    gap: 12px;
+    transition: background 0.14s ease;
+  }
+
+  .row + .row::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 60px;
+    right: 0;
+    height: 0.5px;
+    background: var(--hairline);
+  }
+
+  .row.full-sep + .row.full-sep::before { left: 16px; }
+
+  .row-btn {
+    width: 100%;
+    border: none;
+    background: transparent;
+    color: inherit;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .row-btn:hover { background: var(--surface-press); }
+  .row-btn:active { background: var(--surface-3); }
+
+  .row-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .row-title {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .row-sub {
+    font-size: 12.5px;
+    color: var(--text-2);
+    margin-top: 2px;
+  }
+
+  .you-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 2px 7px;
+    border-radius: 999px;
+    margin-left: 6px;
+  }
+
+  .money {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    font-size: 15px;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .money.pos { color: var(--pos); }
+  .money.neg { color: var(--neg); }
+  .money.zero { color: var(--text-3); }
+
+  .receipt-right {
+    text-align: right;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .chevron {
+    color: var(--text-3);
+    display: inline-flex;
+    opacity: 0.7;
+  }
+
+  .status-ring-wrap {
+    width: 32px;
+    height: 32px;
+    border-radius: 11px;
+    background: var(--surface-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .warn-note {
+    color: var(--warn);
+    font-weight: 600;
+    font-size: 12px;
+    margin-top: 2px;
+  }
+  .mine-note {
+    color: var(--text-2);
+    font-size: 12px;
+    margin-top: 2px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Нижняя плавающая стеклянная капсула (Liquid Glass Dock) */
+  .floating-dock {
+    position: absolute;
+    bottom: 18px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border: 0.5px solid var(--hairline-strong);
+    box-shadow: var(--specular), 0 18px 42px rgba(0, 0, 0, 0.34);
+    z-index: 20;
+  }
+
+  .dock-primary {
+    flex: 1;
+    height: 46px;
+    border-radius: 999px;
+    border: none;
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-family: inherit;
+    transition: transform 0.18s var(--spring), opacity 0.15s ease;
+  }
+  .dock-primary:active { transform: scale(0.965); }
+
+  .dock-secondary {
+    height: 46px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 0.5px solid var(--hairline);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-family: inherit;
+    transition: transform 0.18s var(--spring), background 0.15s ease;
+  }
+  .dock-secondary:active { transform: scale(0.95); }
+
+  /* Экран чека: сводка и прогресс */
+  .summary-card {
+    background: var(--surface-1);
+    border: 0.5px solid var(--hairline);
+    border-radius: 24px;
+    box-shadow: var(--specular), var(--card-shadow);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .summary-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .summary-total {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .progress-track {
+    height: 5px;
+    border-radius: 999px;
+    background: var(--surface-3);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), var(--pos));
+    transition: width 0.35s var(--spring);
+  }
+
+  /* Позиции чека (Things 3 / Apple Notes tactile list) */
+  .dish-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .dish-card {
+    background: var(--surface-1);
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    padding: 14px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    cursor: pointer;
+    user-select: none;
+    box-shadow: var(--specular);
+    transition: transform 0.18s var(--spring), border-color 0.2s ease, background 0.2s ease;
+  }
+  .dish-card:active { transform: scale(0.98); }
+  .dish-card.mine {
+    border-color: var(--accent-ring);
+    background: linear-gradient(180deg, var(--accent-soft), rgba(110, 123, 242, 0.05)), var(--surface-1);
+  }
+
+  .dish-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .dish-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    min-width: 0;
+  }
+
+  .check-orb {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1.5px solid var(--hairline-strong);
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: transparent;
+    transition: all 0.24s var(--spring-bounce);
+  }
+  .dish-card.mine .check-orb {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+    transform: scale(1.04);
+    box-shadow: 0 3px 10px rgba(110, 123, 242, 0.42);
+  }
+
+  .dish-name {
+    font-size: 15px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
+  }
+
+  .dish-price-col {
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  .dish-my {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+    margin-top: 2px;
+  }
+
+  .dish-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-left: 33px;
+  }
+
+  .eaters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .eater-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px 0 6px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-2);
+  }
+
+  .stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .micro-btn {
+    height: 28px;
+    min-width: 28px;
+    padding: 0 9px;
+    border-radius: 999px;
+    border: 0.5px solid var(--hairline-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.14s var(--spring), background 0.14s ease;
+  }
+  .micro-btn:active { transform: scale(0.9); background: var(--surface-3); }
+
+  /* Нижняя плавающая сводка чека */
+  .receipt-dock {
+    position: absolute;
+    bottom: 18px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 9px 9px 18px;
+    border-radius: 999px;
+    background: var(--glass-pill);
+    backdrop-filter: blur(28px) saturate(180%);
+    -webkit-backdrop-filter: blur(28px) saturate(180%);
+    border: 0.5px solid var(--hairline-strong);
+    box-shadow: var(--specular), 0 18px 44px rgba(0, 0, 0, 0.36);
+    z-index: 20;
+    gap: 12px;
+  }
+
+  .my-total-label { font-size: 11.5px; color: var(--text-2); font-weight: 500; }
+  .my-total-val { font-size: 19px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.025em; line-height: 1.15; }
+
+  /* Скользящий сегментный переключатель (iOS Segmented Control) */
+  .seg-wrap {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--surface-2);
+    padding: 3px;
+    border-radius: 12px;
+    border: 0.5px solid var(--hairline);
+  }
+
+  .seg-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    border-radius: 9px;
+    background: var(--surface-1);
+    box-shadow: var(--specular), 0 2px 8px rgba(0, 0, 0, 0.16);
+    transition: transform 0.28s var(--spring);
+    pointer-events: none;
+  }
+  .seg-thumb.right { transform: translateX(100%); }
+
+  .seg-item {
+    position: relative;
+    z-index: 2;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 600;
+    height: 32px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: color 0.18s ease;
+  }
+  .seg-item.active { color: var(--text); }
+
+  /* Видоискатель сканера чека */
+  .viewfinder {
+    position: relative;
+    border-radius: 26px;
+    background: radial-gradient(120% 100% at 50% 0%, rgba(110, 123, 242, 0.18), transparent 65%), var(--surface-1);
+    border: 0.5px solid var(--hairline);
+    box-shadow: var(--specular), var(--card-shadow);
+    padding: 28px 20px 22px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    overflow: hidden;
+  }
+
+  .reticle {
+    position: relative;
+    width: 112px;
+    height: 112px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text);
+  }
+
+  .reticle-corner {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border-color: var(--accent);
+    border-style: solid;
+    border-width: 0;
+  }
+  .rc-tl { top: 0; left: 0; border-top-width: 2.5px; border-left-width: 2.5px; border-top-left-radius: 10px; }
+  .rc-tr { top: 0; right: 0; border-top-width: 2.5px; border-right-width: 2.5px; border-top-right-radius: 10px; }
+  .rc-bl { bottom: 0; left: 0; border-bottom-width: 2.5px; border-left-width: 2.5px; border-bottom-left-radius: 10px; }
+  .rc-br { bottom: 0; right: 0; border-bottom-width: 2.5px; border-right-width: 2.5px; border-bottom-right-radius: 10px; }
+
+  .scan-beam {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    height: 2px;
+    border-radius: 99px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    box-shadow: 0 0 14px var(--accent);
+    animation: scanBeam 1.2s infinite ease-in-out;
+  }
+
+  @keyframes scanBeam {
+    0%, 100% { top: 14px; opacity: 0.4; }
+    50% { top: 96px; opacity: 1; }
+  }
+
+  /* Поля формы */
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; font-weight: 500; color: var(--text-2); padding-left: 2px; }
+  .input, .select {
+    width: 100%;
+    height: 42px;
+    padding: 0 13px;
+    border-radius: 12px;
+    border: 0.5px solid var(--hairline-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    font-size: 15px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .input:focus, .select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .edit-row {
+    display: grid;
+    grid-template-columns: 1fr 88px 34px;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .status-banner {
+    padding: 12px 14px;
+    border-radius: 16px;
+    font-size: 13.5px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .status-banner.ok { background: var(--pos-soft); color: var(--pos); }
+  .status-banner.diff { background: var(--warn-soft); color: var(--warn); }
+
+  .action-btn {
+    width: 100%;
+    height: 48px;
+    border-radius: 16px;
+    border: none;
+    background: var(--cta-bg);
+    color: var(--cta-text);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    cursor: pointer;
+    font-family: inherit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 0.16s var(--spring), opacity 0.15s ease;
+  }
+  .action-btn:active { transform: scale(0.97); }
+  .action-btn.soft {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 0.5px solid var(--hairline);
+  }
+
+  /* Шторка AirDrop / NameDrop style */
+  .backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.52);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    z-index: 40;
+    display: flex;
+    align-items: flex-end;
+    animation: fadeIn 0.2s ease;
+  }
+
+  .sheet {
+    width: 100%;
+    max-height: 88%;
+    background: var(--surface-1);
+    border-top: 0.5px solid var(--hairline-strong);
+    box-shadow: var(--specular), 0 -20px 60px rgba(0, 0, 0, 0.45);
+    border-radius: 30px 30px 0 0;
+    padding: 10px 18px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+    animation: sheetUp 0.34s var(--spring);
+  }
+
+  .handle {
+    width: 38px;
+    height: 4.5px;
+    border-radius: 999px;
+    background: var(--hairline-strong);
+    margin: 0 auto;
+  }
+
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sheet-title {
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    margin: 0;
+  }
+
+  /* Орб «Рядом» в стиле AirDrop */
+  .nearby-hero {
+    position: relative;
+    border-radius: 22px;
+    background: radial-gradient(110% 100% at 50% 0%, rgba(110, 123, 242, 0.22), transparent 70%), var(--surface-2);
+    border: 0.5px solid var(--hairline);
+    padding: 24px 16px 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+    overflow: hidden;
+  }
+
+  .orb-stage {
+    position: relative;
+    width: 96px;
+    height: 96px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .orb-wave {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent);
+    opacity: 0;
+    animation: waveOut 2.8s infinite ease-out;
+  }
+  .orb-wave:nth-child(2) { animation-delay: 0.9s; }
+  .orb-wave:nth-child(3) { animation-delay: 1.8s; }
+
+  .orb-core {
+    width: 54px;
+    height: 54px;
+    border-radius: 50%;
+    background: radial-gradient(120% 120% at 30% 25%, #8F9BFF, var(--accent));
+    box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.45), 0 10px 30px rgba(110, 123, 242, 0.5);
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 2;
+  }
+
+  @keyframes waveOut {
+    0% { transform: scale(0.55); opacity: 0.72; }
+    100% { transform: scale(1.28); opacity: 0; }
+  }
+
+  /* Превью файла как в iOS Share Sheet */
+  .file-preview {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px;
+    border-radius: 18px;
+    background: var(--surface-2);
+    border: 0.5px solid var(--hairline);
+  }
+
+  .file-icon {
+    width: 46px;
+    height: 54px;
+    border-radius: 12px;
+    background: linear-gradient(160deg, #8A96FF, var(--accent));
+    color: #FFFFFF;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    flex-shrink: 0;
+    box-shadow: 0 6px 18px rgba(110, 123, 242, 0.35);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  /* Dynamic-Island-подобный тост сверху */
+  .island-toast {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: calc(100% - 32px);
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: #141418;
+    color: #F5F5F7;
+    border: 0.5px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    z-index: 60;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    animation: islandPop 0.32s var(--spring-bounce);
+  }
+
+  @keyframes islandPop {
+    from { transform: translate(-50%, -18px) scale(0.86); opacity: 0; }
+    to { transform: translate(-50%, 0) scale(1); opacity: 1; }
+  }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes sheetUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+
+  .muted { color: var(--text-2); font-size: 13px; line-height: 1.45; }
+  .badge-online {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--pos-soft);
+    color: var(--pos);
+  }
+  .badge-wait {
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="demo-bar" id="demoBar"></div>
+  <div class="phone" id="phone"></div>
+</div>
+
+<script>
+// ============================================================
+// Чистые SVG-иконки (Apple SF Symbols / Lucide feel)
+// ============================================================
+const ICON = {
+  back: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
+  chevron: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  close: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+  plus: `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>`,
+  check: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  nearby: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>`,
+  nearbyLg: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="2.2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M4.93 19.07a10 10 0 0 1 0-14.14"/></svg>`,
+  share: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>`,
+  camera: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg>`,
+  users: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/><path d="M21 21v-2a4 4 0 0 0-3-3.85"/></svg>`,
+  sun: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>`,
+  moon: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`,
+  file: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`,
+};
+
+function renderStatusRing(doneCount, totalCount) {
+  if (totalCount > 0 && doneCount >= totalCount) {
+    return `<svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <circle cx="9" cy="9" r="7.5" fill="var(--pos)" fill-opacity="0.16" stroke="var(--pos)" stroke-width="1.5"/>
+      <path d="M5.8 9.2 8 11.4 12.3 7" stroke="var(--pos)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>`;
+  }
+  const ratio = totalCount > 0 ? doneCount / totalCount : 0;
+  const r = 6.5;
+  const circ = 2 * Math.PI * r;
+  const dash = (circ * Math.max(0.14, ratio)).toFixed(2);
+  return `<svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+    <circle cx="9" cy="9" r="${r}" stroke="var(--warn)" stroke-opacity="0.22" stroke-width="1.8"/>
+    <circle cx="9" cy="9" r="${r}" stroke="var(--warn)" stroke-width="1.8" stroke-dasharray="${dash} ${circ.toFixed(2)}" stroke-linecap="round" transform="rotate(-90 9 9)"/>
+  </svg>`;
+}
+
+// ============================================================
+// Доменная модель и математика (целые копейки + метод Гамильтона)
+// ============================================================
+const MEMBERS = [
+  { id: "andrey", name: "Андрей", short: "АН", color: "#5E6AD2" },
+  { id: "dima",   name: "Дима",   short: "ДИ", color: "#E67E35" },
+  { id: "katya",  name: "Катя",   short: "КА", color: "#27AE8B" },
+  { id: "sasha",  name: "Саша",   short: "СА", color: "#9061F9" },
+];
+
+const state = {
+  theme: "dark",
+  currentUserId: "andrey",
+  presentIds: new Set(["andrey", "dima", "katya", "sasha"]),
+  screen: "home",
+  navDir: "none", // none | push | pop
+  activeReceiptId: null,
+  syncSheet: null, // null | { tab: 'nearby' | 'file', role: 'host' | 'guest' }
+  connectedFriends: new Set(["dima", "katya"]),
+  editSharesItemId: null,
+  toast: null,
+  addMode: "scan",
+  scanning: false,
+  draft: null,
+  receipts: [
+    {
+      id: "r1",
+      merchant: "Пицца и Бар",
+      dateLabel: "Сегодня, 19:20",
+      paidBy: "andrey",
+      items: [
+        { id: "i1", name: "Пицца Пепперони", price: 89000, shares: { andrey: 1, dima: 1, katya: 1 } },
+        { id: "i2", name: "Пицца Четыре сыра", price: 94000, shares: { katya: 1, sasha: 1 } },
+        { id: "i3", name: "Бургер классический", price: 62000, shares: { dima: 1 } },
+        { id: "i4", name: "Картофель фри большой", price: 34000, shares: { andrey: 1, dima: 1 } },
+        { id: "i5", name: "Сидр грушевый (2 бокала)", price: 78000, shares: { katya: 1, sasha: 1 } },
+        { id: "i6", name: "Крафтовый IPA", price: 45000, shares: {} },
+        { id: "i7", name: "Лимонад маракуйя", price: 32000, shares: {} },
+      ],
+      adjustments: [
+        { id: "a1", title: "Чаевые 10%", amount: 43400, mode: "proportional" }
+      ],
+    },
+    {
+      id: "r2",
+      merchant: "ВкусВилл",
+      dateLabel: "Пятница, 20:45",
+      paidBy: "katya",
+      items: [
+        { id: "j1", name: "Сыры и нарезка", price: 118000, shares: { andrey: 1, dima: 1, katya: 1, sasha: 1 } },
+        { id: "j2", name: "Вино красное сухое", price: 149000, shares: { katya: 1, sasha: 1, andrey: 1 } },
+        { id: "j3", name: "Фрукты и снеки", price: 76000, shares: { andrey: 1, dima: 1, katya: 1, sasha: 1 } },
+        { id: "j4", name: "Безалкогольное пиво", price: 42000, shares: { dima: 2 } },
+      ],
+      adjustments: [],
+    },
+    {
+      id: "r3",
+      merchant: "Додо Доставка",
+      dateLabel: "Прошлая суббота",
+      paidBy: "sasha",
+      items: [
+        { id: "k1", name: "Комбо из трёх пицц", price: 219000, shares: { andrey: 1, dima: 2, katya: 1, sasha: 1 } },
+        { id: "k2", name: "Додстер острый", price: 29900, shares: { dima: 1 } },
+        { id: "k3", name: "Морс клюквенный 2 л", price: 36000, shares: { andrey: 1, katya: 1, sasha: 1 } },
+      ],
+      adjustments: [
+        { id: "a2", title: "Доставка", amount: 19900, mode: "equal" }
+      ],
+    }
+  ],
+  settlements: [],
+};
+
+function stableHash(str) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+function splitMinor(totalMinor, weightMap, salt) {
+  const entries = Object.entries(weightMap).filter(([, w]) => w > 0);
+  if (entries.length === 0 || totalMinor === 0) return {};
+  const sign = totalMinor < 0 ? -1 : 1;
+  const absTotal = Math.abs(totalMinor);
+  const sumW = entries.reduce((acc, [, w]) => acc + w, 0);
+
+  const calc = entries.map(([memberId, w]) => {
+    const num = absTotal * w;
+    return {
+      memberId,
+      base: Math.floor(num / sumW),
+      rem: num % sumW,
+      tie: stableHash(`${salt}:${memberId}`),
+    };
+  });
+
+  let leftover = absTotal - calc.reduce((acc, c) => acc + c.base, 0);
+  calc.sort((a, b) => (b.rem - a.rem) || (a.tie - b.tie));
+  for (let i = 0; i < leftover; i++) calc[i].base += 1;
+
+  const out = {};
+  for (const c of calc) out[c.memberId] = c.base * sign;
+  return out;
+}
+
+function getReceiptTotal(r) {
+  return r.items.reduce((s, it) => s + it.price, 0) + r.adjustments.reduce((s, a) => s + a.amount, 0);
+}
+
+function computeReceiptBreakdown(receipt) {
+  const consumed = {};
+  MEMBERS.forEach(m => { consumed[m.id] = 0; });
+  const itemSharesMinor = {};
+  let unassignedCount = 0;
+
+  for (const item of receipt.items) {
+    const active = Object.entries(item.shares).filter(([, w]) => w > 0);
+    if (active.length === 0) {
+      unassignedCount++;
+      itemSharesMinor[item.id] = {};
+      continue;
+    }
+    const split = splitMinor(item.price, item.shares, `${receipt.id}:${item.id}`);
+    itemSharesMinor[item.id] = split;
+    for (const [uid, amt] of Object.entries(split)) consumed[uid] = (consumed[uid] || 0) + amt;
+  }
+
+  const participants = Object.entries(consumed).filter(([, amt]) => amt > 0).map(([uid]) => uid);
+  for (const adj of receipt.adjustments) {
+    if (participants.length === 0) continue;
+    const weights = {};
+    participants.forEach(uid => { weights[uid] = adj.mode === "equal" ? 1 : consumed[uid]; });
+    const split = splitMinor(adj.amount, weights, `${receipt.id}:adj:${adj.id}`);
+    for (const [uid, amt] of Object.entries(split)) consumed[uid] = (consumed[uid] || 0) + amt;
+  }
+
+  return {
+    consumed,
+    itemSharesMinor,
+    unassignedCount,
+    accountedTotal: Object.values(consumed).reduce((a, b) => a + b, 0),
+  };
+}
+
+function computeGroupBalances() {
+  const balances = {};
+  MEMBERS.forEach(m => { balances[m.id] = 0; });
+  for (const r of state.receipts) {
+    const bd = computeReceiptBreakdown(r);
+    balances[r.paidBy] += bd.accountedTotal;
+    for (const [uid, amt] of Object.entries(bd.consumed)) balances[uid] -= amt;
+  }
+  for (const s of state.settlements) {
+    balances[s.from] += s.amount;
+    balances[s.to] -= s.amount;
+  }
+  return balances;
+}
+
+function computeMinimalTransfers(balances) {
+  const debtors = [], creditors = [];
+  for (const m of MEMBERS) {
+    const b = balances[m.id] || 0;
+    if (b < 0) debtors.push({ id: m.id, amt: -b });
+    if (b > 0) creditors.push({ id: m.id, amt: b });
+  }
+  debtors.sort((a, b) => b.amt - a.amt || a.id.localeCompare(b.id));
+  creditors.sort((a, b) => b.amt - a.amt || a.id.localeCompare(b.id));
+
+  const out = [];
+  let i = 0, j = 0;
+  while (i < debtors.length && j < creditors.length) {
+    const pay = Math.min(debtors[i].amt, creditors[j].amt);
+    if (pay > 0) out.push({ from: debtors[i].id, to: creditors[j].id, amount: pay });
+    debtors[i].amt -= pay;
+    creditors[j].amt -= pay;
+    if (debtors[i].amt === 0) i++;
+    if (creditors[j].amt === 0) j++;
+  }
+  return out;
+}
+
+// Богатое форматирование сумм в стиле Apple Wallet (копейки чуть приглушены)
+function fmtMoneyHtml(minor, withSign = false) {
+  if (minor === 0) return `0<span class="cur">₽</span>`;
+  const neg = minor < 0;
+  const abs = Math.abs(minor);
+  const rub = Math.floor(abs / 100);
+  const kop = abs % 100;
+  const rubStr = rub.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  const prefix = neg ? "−" : (withSign ? "+" : "");
+  const kopPart = kop === 0 ? "" : `<span class="kop">,${kop.toString().padStart(2, "0")}</span>`;
+  return `${prefix}${rubStr}${kopPart}<span class="cur">₽</span>`;
+}
+
+function fmtPlain(minor, withSign = false) {
+  if (minor === 0) return "0\u00A0₽";
+  const neg = minor < 0;
+  const abs = Math.abs(minor);
+  const rub = Math.floor(abs / 100);
+  const kop = abs % 100;
+  const rubStr = rub.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  const base = kop === 0 ? `${rubStr}\u00A0₽` : `${rubStr},${kop.toString().padStart(2, "0")}\u00A0₽`;
+  if (neg) return `−${base}`;
+  return withSign ? `+${base}` : base;
+}
+
+function memberById(id) {
+  return MEMBERS.find(m => m.id === id) || MEMBERS[0];
+}
+
+function showToast(msg) {
+  state.toast = msg;
+  render(false);
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => { state.toast = null; render(false); }, 2500);
+}
+
+function navigate(screen, dir = "push") {
+  state.screen = screen;
+  state.navDir = dir;
+  render(true);
+  state.navDir = "none";
+}
+
+// ============================================================
+// Действия
+// ============================================================
+function toggleMyShare(receiptId, itemId) {
+  const r = state.receipts.find(x => x.id === receiptId);
+  const it = r.items.find(x => x.id === itemId);
+  const uid = state.currentUserId;
+  if ((it.shares[uid] || 0) > 0) delete it.shares[uid];
+  else it.shares[uid] = 1;
+  render(false);
+}
+
+function adjustWeight(receiptId, itemId, memberId, delta, ev) {
+  if (ev) ev.stopPropagation();
+  const r = state.receipts.find(x => x.id === receiptId);
+  const it = r.items.find(x => x.id === itemId);
+  const next = (it.shares[memberId] || 0) + delta;
+  if (next <= 0) delete it.shares[memberId];
+  else it.shares[memberId] = next;
+  render(false);
+}
+
+function splitUnassignedEvenly(receiptId) {
+  const r = state.receipts.find(x => x.id === receiptId);
+  const present = [...state.presentIds];
+  if (present.length === 0) return;
+  let count = 0;
+  for (const it of r.items) {
+    if (!Object.values(it.shares).some(w => w > 0)) {
+      present.forEach(uid => { it.shares[uid] = 1; });
+      count++;
+    }
+  }
+  showToast(count > 0 ? `Разделили ${count} поз. поровну` : "Все позиции уже отмечены");
+}
+
+function runDemoOcr(kind) {
+  state.scanning = true;
+  render(false);
+  setTimeout(() => {
+    state.scanning = false;
+    state.draft = kind === "paper" ? {
+      merchant: "Хинкальная №1",
+      paidBy: state.currentUserId,
+      expectedTotal: 345000,
+      sourceNote: "Чек распознан и сверен по QR ФНС",
+      items: [
+        { id: "d1", name: "Хинкали с говядиной 6 шт", price: 72000 },
+        { id: "d2", name: "Хачапури по-аджарски", price: 59000 },
+        { id: "d3", name: "Салат с томатами и сыром", price: 48000 },
+        { id: "d4", name: "Шашлык из курицы", price: 69000 },
+        { id: "d5", name: "Лимонад тархун 1 л", price: 42000 },
+        { id: "d6", name: "Морс вишнёвый 1 л", price: 38000 },
+      ],
+      adjustmentTitle: "Сервисный сбор",
+      adjustmentAmount: 17000,
+    } : {
+      merchant: "Яндекс Еда",
+      paidBy: state.currentUserId,
+      expectedTotal: 289000,
+      sourceNote: "Скриншот распознан локально на телефоне",
+      items: [
+        { id: "d1", name: "Ролл Филадельфия", price: 79000 },
+        { id: "d2", name: "Ролл Калифорния", price: 64000 },
+        { id: "d3", name: "Том Ям с креветками", price: 68000 },
+        { id: "d4", name: "Лапша удон с курицей", price: 53000 },
+      ],
+      adjustmentTitle: "Доставка",
+      adjustmentAmount: 25000,
+    };
+    render(false);
+  }, 850);
+}
+
+function saveDraft() {
+  const d = state.draft;
+  if (!d) return;
+  const cleanItems = d.items
+    .filter(x => x.name.trim() && x.price > 0)
+    .map((x, idx) => ({ id: `new_${Date.now()}_${idx}`, name: x.name.trim(), price: Math.round(x.price), shares: {} }));
+  if (cleanItems.length === 0) {
+    showToast("Добавьте хотя бы одну позицию");
+    return;
+  }
+  const newReceipt = {
+    id: `r_${Date.now()}`,
+    merchant: d.merchant.trim() || "Новый чек",
+    dateLabel: "Только что",
+    paidBy: d.paidBy,
+    items: cleanItems,
+    adjustments: d.adjustmentAmount ? [{
+      id: `adj_${Date.now()}`,
+      title: d.adjustmentTitle.trim() || "Доставка",
+      amount: Math.round(d.adjustmentAmount),
+      mode: "proportional",
+    }] : [],
+  };
+  state.receipts.unshift(newReceipt);
+  state.activeReceiptId = newReceipt.id;
+  state.draft = null;
+  state.syncSheet = { tab: "nearby", role: "host" };
+  navigate("receipt", "push");
+  showToast("Чек добавлен, комната готова к раздаче");
+}
+
+function exportBundleFile() {
+  const payload = {
+    format: "razdeli-v1",
+    group: "Пятничная тусовка",
+    exportedBy: state.currentUserId,
+    exportedAt: new Date().toISOString(),
+    receipts: state.receipts,
+    settlements: state.settlements,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "pyatnitsa.razdeli";
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("Файл pyatnitsa.razdeli готов к отправке");
+}
+
+function simulateFriendSync(memberId) {
+  const m = memberById(memberId);
+  state.connectedFriends.add(memberId);
+  const target = state.receipts.find(r => r.id === state.activeReceiptId) || state.receipts[0];
+  let markedName = null;
+  if (target) {
+    for (const it of target.items) {
+      if (Object.keys(it.shares).length === 0) {
+        it.shares[memberId] = 1;
+        markedName = it.name;
+        break;
+      }
+    }
+  }
+  showToast(
+    markedName
+      ? `${m.name} отметил «${markedName}»`
+      : `${m.name} подключился, всё синхронизировано`
+  );
+}
+
+// ============================================================
+// Рендер экранов
+// ============================================================
+function renderDemoBar() {
+  const el = document.getElementById("demoBar");
+  el.innerHTML = `
+    <span class="demo-label">Вы</span>
+    ${MEMBERS.map(m => `
+      <button class="profile-pill ${m.id === state.currentUserId ? "active" : ""}" data-uid="${m.id}">
+        <span class="dot" style="background:${m.color}"></span>
+        ${m.name}
+      </button>
+    `).join("")}
+    <button class="theme-toggle" id="themeToggle" title="Переключить тему">
+      ${state.theme === "dark" ? ICON.sun : ICON.moon}
+    </button>
+  `;
+  el.querySelectorAll(".profile-pill").forEach(btn => {
+    btn.onclick = () => { state.currentUserId = btn.dataset.uid; render(false); };
+  });
+  document.getElementById("themeToggle").onclick = () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = state.theme;
+    render(false);
+  };
+}
+
+function renderHome() {
+  const balances = computeGroupBalances();
+  const presentMembers = MEMBERS.filter(m => state.presentIds.has(m.id));
+  const pool = presentMembers.length > 0 ? presentMembers : MEMBERS;
+  const nextPayer = [...pool].sort((a, b) => balances[a.id] - balances[b.id])[0];
+  const nextBal = balances[nextPayer.id];
+  const sortedBalances = [...MEMBERS].sort((a, b) => balances[b.id] - balances[a.id]);
+
+  return `
+    <div class="nav-bar" id="navBar">
+      <div class="nav-left">
+        <span class="nav-compact-title">Пятничная тусовка</span>
+      </div>
+      <button class="pill-btn" id="openSyncBtn">${ICON.nearby}<span>Рядом</span></button>
+    </div>
+
+    <div class="scroll" id="scrollArea">
+      <div class="large-header">
+        <h1 class="large-title">Пятничная тусовка</h1>
+        <div class="large-sub">${MEMBERS.length} участника, без сервера</div>
+      </div>
+
+      <div class="turn-card">
+        <div class="turn-glow" style="background:radial-gradient(circle, ${nextPayer.color}, transparent 70%)"></div>
+        <div class="turn-kicker">
+          <span class="live-dot" style="background:${nextPayer.color}"></span>
+          Сегодня очередь платить
+        </div>
+        <div class="turn-body">
+          <div class="turn-person">
+            <div class="avatar" style="background:${nextPayer.color}">${nextPayer.short}</div>
+            <div>
+              <div class="turn-name">${nextPayer.name}</div>
+              <div class="turn-caption">${nextBal < 0 ? "Наибольший минус за столом" : "Все в расчёте"}</div>
+            </div>
+          </div>
+          <div class="turn-money ${nextBal < 0 ? "neg" : "pos"}">${fmtMoneyHtml(nextBal, true)}</div>
+        </div>
+        <div class="present-bar">
+          <span class="present-title">За столом</span>
+          ${MEMBERS.map(m => `
+            <button class="presence-chip ${state.presentIds.has(m.id) ? "on" : ""}" data-present="${m.id}">
+              <span class="dot" style="background:${m.color}"></span>
+              ${m.name}
+            </button>
+          `).join("")}
+        </div>
+      </div>
+
+      <div>
+        <div class="group-head">
+          <h2 class="group-title">Баланс группы</h2>
+          <button class="text-link" id="openSettleBtn">Закрыть долги ${ICON.chevron}</button>
+        </div>
+        <div class="card-group">
+          ${sortedBalances.map(m => {
+            const b = balances[m.id];
+            const cls = b > 0 ? "pos" : b < 0 ? "neg" : "zero";
+            return `
+              <div class="row">
+                <div class="row-left">
+                  <div class="avatar sm" style="background:${m.color}">${m.short}</div>
+                  <div class="row-title">${m.name}${m.id === state.currentUserId ? '<span class="you-tag">вы</span>' : ''}</div>
+                </div>
+                <span class="money ${cls}">${fmtMoneyHtml(b, true)}</span>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+
+      <div>
+        <div class="group-head">
+          <h2 class="group-title">Недавние чеки</h2>
+        </div>
+        <div class="card-group">
+          ${state.receipts.map(r => {
+            const payer = memberById(r.paidBy);
+            const bd = computeReceiptBreakdown(r);
+            const total = getReceiptTotal(r);
+            const doneCount = r.items.length - bd.unassignedCount;
+            const myShare = bd.consumed[state.currentUserId] || 0;
+            return `
+              <button class="row row-btn" data-open-receipt="${r.id}">
+                <div class="row-left">
+                  <div class="status-ring-wrap">${renderStatusRing(doneCount, r.items.length)}</div>
+                  <div style="min-width:0">
+                    <div class="row-title">${r.merchant}</div>
+                    <div class="row-sub">Платил ${payer.name}, ${r.dateLabel.toLowerCase()}</div>
+                  </div>
+                </div>
+                <div class="receipt-right">
+                  <div>
+                    <div class="money">${fmtMoneyHtml(total)}</div>
+                    ${bd.unassignedCount > 0
+                      ? `<div class="warn-note">Осталось ${bd.unassignedCount}</div>`
+                      : (myShare > 0 ? `<div class="mine-note">вы ${fmtPlain(myShare)}</div>` : "")
+                    }
+                  </div>
+                  <span class="chevron">${ICON.chevron}</span>
+                </div>
+              </button>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    </div>
+
+    <div class="floating-dock">
+      <button class="dock-primary" id="addReceiptBtn">${ICON.plus}<span>Новый чек</span></button>
+      <button class="dock-secondary" id="quickSyncBtn">${ICON.nearby}<span>Рядом</span></button>
+    </div>
+  `;
+}
+
+function renderReceipt() {
+  const r = state.receipts.find(x => x.id === state.activeReceiptId);
+  if (!r) { state.screen = "home"; return renderHome(); }
+  const payer = memberById(r.paidBy);
+  const bd = computeReceiptBreakdown(r);
+  const total = getReceiptTotal(r);
+  const doneCount = r.items.length - bd.unassignedCount;
+  const pct = r.items.length ? Math.round((doneCount / r.items.length) * 100) : 100;
+  const myTotal = bd.consumed[state.currentUserId] || 0;
+
+  return `
+    <div class="nav-bar solid" id="navBar">
+      <div class="nav-left">
+        <button class="pill-btn circle" id="backHomeBtn" aria-label="Назад">${ICON.back}</button>
+        <span class="nav-compact-title">${r.merchant}</span>
+      </div>
+      <button class="pill-btn" id="shareReceiptBtn">${ICON.nearby}<span>Раздать</span></button>
+    </div>
+
+    <div class="scroll" id="scrollArea" style="padding-top:16px">
+      <div class="summary-card">
+        <div class="summary-top">
+          <div>
+            <div class="muted">Платил ${payer.name}, ${r.dateLabel.toLowerCase()}</div>
+            <div class="summary-total" style="margin-top:4px">${fmtMoneyHtml(total)}</div>
+          </div>
+          <div style="text-align:right">
+            <div class="muted">Разобрано</div>
+            <div style="font-size:15px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums">${doneCount} из ${r.items.length}</div>
+          </div>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+        ${bd.unassignedCount > 0 ? `
+          <button class="action-btn soft" id="splitLeftoverBtn" style="height:40px;font-size:13.5px;border-radius:12px">
+            Разделить оставшееся (${bd.unassignedCount}) поровну
+          </button>
+        ` : ""}
+      </div>
+
+      <div>
+        <div class="group-head">
+          <h2 class="group-title">Позиции</h2>
+          <span class="muted" style="font-size:12px">Тап отмечает вас</span>
+        </div>
+        <div class="dish-list">
+          ${r.items.map(it => {
+            const myW = it.shares[state.currentUserId] || 0;
+            const isMine = myW > 0;
+            const split = bd.itemSharesMinor[it.id] || {};
+            const myMinor = split[state.currentUserId] || 0;
+            const activeEntries = Object.entries(it.shares).filter(([, w]) => w > 0);
+
+            return `
+              <div class="dish-card ${isMine ? "mine" : ""}" data-toggle-item="${it.id}">
+                <div class="dish-top">
+                  <div class="dish-left">
+                    <span class="check-orb">${isMine ? ICON.check : ""}</span>
+                    <div class="dish-name">${it.name}</div>
+                  </div>
+                  <div class="dish-price-col">
+                    <div class="money">${fmtMoneyHtml(it.price)}</div>
+                    ${myMinor > 0 ? `<div class="dish-my">${fmtPlain(myMinor)}</div>` : ""}
+                  </div>
+                </div>
+
+                <div class="dish-bottom">
+                  <div class="eaters">
+                    ${activeEntries.length === 0
+                      ? `<span class="warn-note" style="margin:0">Никто не выбрал</span>`
+                      : activeEntries.map(([uid, w]) => {
+                          const m = memberById(uid);
+                          return `
+                            <span class="eater-chip">
+                              <span class="dot" style="background:${m.color}"></span>
+                              ${m.name}${w > 1 ? ` ×${w}` : ""}
+                            </span>
+                          `;
+                        }).join("")
+                    }
+                  </div>
+                  <div class="stepper">
+                    ${isMine ? `
+                      <button class="micro-btn" data-dec-item="${it.id}">−</button>
+                      <button class="micro-btn" data-inc-item="${it.id}">+</button>
+                    ` : ""}
+                    <button class="micro-btn" data-who-item="${it.id}" title="Друзья">${ICON.users}</button>
+                  </div>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+
+      ${r.adjustments.length > 0 ? `
+        <div>
+          <div class="group-head"><h2 class="group-title">Доставка и чаевые</h2></div>
+          <div class="card-group">
+            ${r.adjustments.map(a => `
+              <div class="row full-sep">
+                <div>
+                  <div class="row-title">${a.title}</div>
+                  <div class="row-sub">${a.mode === "proportional" ? "Пропорционально долям" : "Поровну между участниками"}</div>
+                </div>
+                <div class="stepper" style="gap:8px">
+                  <span class="money">${fmtMoneyHtml(a.amount)}</span>
+                  <button class="micro-btn" data-toggle-adj="${a.id}" style="font-size:12px">${a.mode === "proportional" ? "Проп." : "Поровну"}</button>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    </div>
+
+    <div class="receipt-dock">
+      <div>
+        <div class="my-total-label">Ваша доля (${memberById(state.currentUserId).name})</div>
+        <div class="my-total-val">${fmtMoneyHtml(myTotal)}</div>
+      </div>
+      <button class="pill-btn accent" id="sendMyMarksBtn" style="height:44px;padding:0 18px;font-size:14px">
+        ${ICON.nearby}<span>Синк рядом</span>
+      </button>
+    </div>
+  `;
+}
+
+function renderAdd() {
+  const d = state.draft;
+  let itemsSum = 0, totalWithAdj = 0, diff = 0;
+  if (d) {
+    itemsSum = d.items.reduce((s, x) => s + (Number(x.price) || 0), 0);
+    totalWithAdj = itemsSum + (Number(d.adjustmentAmount) || 0);
+    if (d.expectedTotal !== null) diff = d.expectedTotal - totalWithAdj;
+  }
+
+  return `
+    <div class="nav-bar solid" id="navBar">
+      <div class="nav-left">
+        <button class="pill-btn circle" id="backHomeBtn" aria-label="Назад">${ICON.back}</button>
+        <span class="nav-compact-title">Новый чек</span>
+      </div>
+    </div>
+
+    <div class="scroll" id="scrollArea" style="padding-top:16px">
+      <div class="seg-wrap">
+        <div class="seg-thumb ${state.addMode === "manual" ? "right" : ""}"></div>
+        <button class="seg-item ${state.addMode === "scan" ? "active" : ""}" id="modeScanBtn">Скан чека</button>
+        <button class="seg-item ${state.addMode === "manual" ? "active" : ""}" id="modeManualBtn">Вручную</button>
+      </div>
+
+      ${!d ? `
+        <div class="viewfinder">
+          <div class="reticle">
+            <span class="reticle-corner rc-tl"></span>
+            <span class="reticle-corner rc-tr"></span>
+            <span class="reticle-corner rc-bl"></span>
+            <span class="reticle-corner rc-br"></span>
+            ${state.scanning ? `<div class="scan-beam"></div>` : ""}
+            ${ICON.camera}
+          </div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.02em">
+            ${state.scanning ? "Распознаём на телефоне…" : "Сканирование офлайн"}
+          </div>
+          <div class="muted" style="max-width:270px">
+            ${state.scanning
+              ? "Читаем QR-код ФНС и раскладываем строки по позициям"
+              : "Сфотографируйте бумажный чек или поделитесь скриншотом из доставки"
+            }
+          </div>
+          ${!state.scanning ? `
+            <div style="display:flex;flex-direction:column;gap:8px;width:100%;margin-top:6px">
+              <button class="action-btn" id="demoPaperBtn">Демо: бумажный чек с QR</button>
+              <button class="action-btn soft" id="demoScreenBtn">Демо: скриншот Яндекс Еды</button>
+            </div>
+          ` : ""}
+        </div>
+      ` : `
+        <div class="summary-card" style="gap:12px">
+          <div class="muted">${d.sourceNote}</div>
+          <div class="field">
+            <label>Заведение или магазин</label>
+            <input class="input" id="draftMerchant" value="${d.merchant.replace(/"/g, "&quot;")}" placeholder="Например, Пиццерия" />
+          </div>
+          <div class="field">
+            <label>Кто оплатил</label>
+            <select class="select" id="draftPayer">
+              ${MEMBERS.map(m => `<option value="${m.id}" ${m.id === d.paidBy ? "selected" : ""}>${m.name}</option>`).join("")}
+            </select>
+          </div>
+        </div>
+
+        ${d.expectedTotal !== null ? `
+          <div class="status-banner ${diff === 0 ? "ok" : "diff"}">
+            <span>${diff === 0
+              ? `Сошлось до копейки: ${fmtPlain(totalWithAdj)}`
+              : `Расхождение с итогом: ${fmtPlain(diff, true)}`
+            }</span>
+            ${diff !== 0 ? `<button class="micro-btn" id="fixDiffBtn">В сбор</button>` : ICON.check}
+          </div>
+        ` : ""}
+
+        <div class="summary-card" style="gap:10px">
+          <div class="summary-top">
+            <span class="group-title">Позиции</span>
+            <span class="money">${fmtMoneyHtml(totalWithAdj)}</span>
+          </div>
+          ${d.items.map((it, idx) => `
+            <div class="edit-row">
+              <input class="input" data-draft-name="${idx}" value="${it.name.replace(/"/g, "&quot;")}" placeholder="Блюдо" style="height:38px;font-size:14px" />
+              <input class="input" data-draft-price="${idx}" type="number" step="1" value="${it.price ? Math.round(it.price / 100) : ""}" placeholder="₽" style="height:38px;font-size:14px;text-align:right;font-variant-numeric:tabular-nums" />
+              <button class="micro-btn" data-draft-del="${idx}" style="height:38px;border-radius:10px">${ICON.close}</button>
+            </div>
+          `).join("")}
+          <button class="action-btn soft" id="addDraftRowBtn" style="height:38px;font-size:13.5px;border-radius:12px">+ Добавить позицию</button>
+
+          <div style="border-top:0.5px solid var(--hairline);padding-top:10px;margin-top:2px;display:grid;grid-template-columns:1fr 88px;gap:8px">
+            <input class="input" id="draftAdjTitle" value="${d.adjustmentTitle.replace(/"/g, "&quot;")}" placeholder="Доставка или чаевые" style="height:38px;font-size:14px" />
+            <input class="input" id="draftAdjAmt" type="number" value="${d.adjustmentAmount ? Math.round(d.adjustmentAmount / 100) : ""}" placeholder="₽" style="height:38px;font-size:14px;text-align:right" />
+          </div>
+        </div>
+
+        <button class="action-btn" id="saveDraftBtn">Сохранить и раздать рядом</button>
+      `}
+    </div>
+  `;
+}
+
+function renderSettle() {
+  const balances = computeGroupBalances();
+  const transfers = computeMinimalTransfers(balances);
+
+  return `
+    <div class="nav-bar solid" id="navBar">
+      <div class="nav-left">
+        <button class="pill-btn circle" id="backHomeBtn" aria-label="Назад">${ICON.back}</button>
+        <span class="nav-compact-title">Взаиморасчёты</span>
+      </div>
+    </div>
+
+    <div class="scroll" id="scrollArea" style="padding-top:16px">
+      <div class="muted" style="padding:0 4px">
+        Обычно достаточно платить по очереди. Если решили обнулить долги, хватит этих переводов.
+      </div>
+
+      ${transfers.length === 0 ? `
+        <div class="summary-card" style="align-items:center;text-align:center;padding:34px 20px">
+          <div style="width:44px;height:44px;border-radius:50%;background:var(--pos-soft);color:var(--pos);display:flex;align-items:center;justify-content:center">${ICON.check}</div>
+          <div style="font-size:17px;font-weight:700">Все в расчёте</div>
+          <div class="muted">Никому ничего переводить не нужно</div>
+        </div>
+      ` : `
+        <div class="card-group">
+          ${transfers.map((t, idx) => {
+            const from = memberById(t.from);
+            const to = memberById(t.to);
+            return `
+              <div class="row full-sep">
+                <div>
+                  <div class="row-title">${from.name} → ${to.name}</div>
+                  <div class="money" style="font-size:17px;margin-top:3px">${fmtMoneyHtml(t.amount)}</div>
+                </div>
+                <button class="pill-btn cta" data-settle-idx="${idx}">Переведено</button>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      `}
+
+      ${state.settlements.length > 0 ? `
+        <div>
+          <div class="group-head"><h2 class="group-title">История переводов</h2></div>
+          <div class="card-group">
+            ${state.settlements.map(s => `
+              <div class="row full-sep">
+                <div>
+                  <div class="row-title">${memberById(s.from).name} → ${memberById(s.to).name}</div>
+                  <div class="row-sub">${s.dateLabel}</div>
+                </div>
+                <span class="money pos">${fmtMoneyHtml(s.amount)}</span>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      ` : ""}
+    </div>
+  `;
+}
+
+function renderSyncSheet() {
+  const s = state.syncSheet;
+  if (!s) return "";
+
+  const others = MEMBERS.filter(m => m.id !== state.currentUserId);
+  const hostName = memberById(state.currentUserId).name;
+  const isNearby = s.tab === "nearby";
+  const isHost = s.role === "host";
+
+  let body = "";
+  if (isNearby) {
+    body = `
+      <div class="seg-wrap">
+        <div class="seg-thumb ${!isHost ? "right" : ""}"></div>
+        <button class="seg-item ${isHost ? "active" : ""}" data-nearby-role="host">Раздать (вы платили)</button>
+        <button class="seg-item ${!isHost ? "active" : ""}" data-nearby-role="guest">Подключиться</button>
+      </div>
+
+      ${isHost ? `
+        <div class="nearby-hero">
+          <div class="orb-stage">
+            <div class="orb-wave"></div>
+            <div class="orb-wave"></div>
+            <div class="orb-wave"></div>
+            <div class="orb-core">${ICON.nearbyLg}</div>
+          </div>
+          <div style="font-size:17px;font-weight:700;letter-spacing:-0.02em">Комната открыта</div>
+          <div class="muted" style="max-width:280px">
+            Телефон ${hostName} раздаёт чеки и принимает отметки друзей за столом без интернета.
+          </div>
+        </div>
+
+        <div>
+          <div class="group-head">
+            <h2 class="group-title">Друзья рядом</h2>
+            <span class="muted" style="font-size:12px">Нажмите для демо-синка</span>
+          </div>
+          <div class="card-group">
+            ${others.map(m => {
+              const online = state.connectedFriends.has(m.id);
+              return `
+                <button class="row row-btn" data-sim-friend="${m.id}">
+                  <div class="row-left">
+                    <div class="avatar sm" style="background:${m.color}">${m.short}</div>
+                    <div>
+                      <div class="row-title">${m.name}</div>
+                      <div class="row-sub">${online ? "Подключён за столом" : "Нажмите, чтобы подключить"}</div>
+                    </div>
+                  </div>
+                  <span class="${online ? "badge-online" : "badge-wait"}">${online ? "В комнате" : "Поиск"}</span>
+                </button>
+              `;
+            }).join("")}
+          </div>
+        </div>
+      ` : `
+        <div class="muted" style="padding:0 2px">
+          Ищем открытую комнату плательщика рядом. Интернет и общий Wi-Fi не нужны.
+        </div>
+        <div class="card-group">
+          <div class="row">
+            <div class="row-left">
+              <div class="avatar sm" style="background:${others[0].color}">${others[0].short}</div>
+              <div>
+                <div class="row-title">Комната: ${others[0].name}</div>
+                <div class="row-sub">Пятничная тусовка, рядом</div>
+              </div>
+            </div>
+            <button class="pill-btn accent" id="simJoinBtn">Войти</button>
+          </div>
+        </div>
+      `}
+    `;
+  } else {
+    body = `
+      <div class="muted" style="padding:0 2px">
+        Если кто-то уже уехал домой, отправьте компактный файл через Quick Share, Telegram или любой мессенджер.
+      </div>
+      <div class="file-preview">
+        <div class="file-icon">
+          ${ICON.file}
+          <span>RZD</span>
+        </div>
+        <div style="min-width:0">
+          <div class="row-title">pyatnitsa.razdeli</div>
+          <div class="row-sub">1.4 КБ, зашифрованная история группы</div>
+        </div>
+      </div>
+      <button class="action-btn" id="exportFileBtn">${ICON.share}<span>Поделиться файлом</span></button>
+    `;
+  }
+
+  return `
+    <div class="backdrop" id="sheetBackdrop">
+      <div class="sheet">
+        <div class="handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title">Обмен с друзьями</h2>
+          <button class="pill-btn circle" id="closeSheetBtn">${ICON.close}</button>
+        </div>
+        <div class="seg-wrap">
+          <div class="seg-thumb ${!isNearby ? "right" : ""}"></div>
+          <button class="seg-item ${isNearby ? "active" : ""}" data-sync-tab="nearby">${ICON.nearby}<span>Рядом</span></button>
+          <button class="seg-item ${!isNearby ? "active" : ""}" data-sync-tab="file">${ICON.share}<span>Файл</span></button>
+        </div>
+        ${body}
+      </div>
+    </div>
+  `;
+}
+
+function renderEditSharesSheet() {
+  if (!state.editSharesItemId) return "";
+  const r = state.receipts.find(x => x.id === state.activeReceiptId);
+  const it = r?.items.find(x => x.id === state.editSharesItemId);
+  if (!it) return "";
+
+  return `
+    <div class="backdrop" id="sharesBackdrop">
+      <div class="sheet">
+        <div class="handle"></div>
+        <div class="sheet-head">
+          <div>
+            <h2 class="sheet-title">${it.name}</h2>
+            <div class="muted">${fmtPlain(it.price)}</div>
+          </div>
+          <button class="pill-btn circle" id="closeSharesBtn">${ICON.close}</button>
+        </div>
+        <div class="card-group">
+          ${MEMBERS.map(m => {
+            const w = it.shares[m.id] || 0;
+            return `
+              <div class="row">
+                <div class="row-left">
+                  <div class="avatar sm" style="background:${m.color}">${m.short}</div>
+                  <span class="row-title">${m.name}</span>
+                </div>
+                <div class="stepper" style="gap:8px">
+                  <button class="micro-btn" data-m-dec="${m.id}">−</button>
+                  <span style="min-width:22px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums">${w}</span>
+                  <button class="micro-btn" data-m-inc="${m.id}">+</button>
+                </div>
+              </div>
+            `;
+          }).join("")}
+        </div>
+        <button class="action-btn" id="doneSharesBtn">Готово</button>
+      </div>
+    </div>
+  `;
+}
+
+function render(animateScreen = false) {
+  renderDemoBar();
+  const prevScroll = document.getElementById("scrollArea")?.scrollTop || 0;
+  const phone = document.getElementById("phone");
+
+  let screenHtml = "";
+  if (state.screen === "home") screenHtml = renderHome();
+  else if (state.screen === "receipt") screenHtml = renderReceipt();
+  else if (state.screen === "add") screenHtml = renderAdd();
+  else if (state.screen === "settle") screenHtml = renderSettle();
+
+  const animClass = animateScreen
+    ? (state.navDir === "push" ? "enter-push" : state.navDir === "pop" ? "enter-pop" : "")
+    : "";
+
+  phone.innerHTML = `
+    <div class="screen-host">
+      <div class="screen ${animClass}">${screenHtml}</div>
+    </div>
+    ${renderSyncSheet()}
+    ${renderEditSharesSheet()}
+    ${state.toast ? `<div class="island-toast"><span style="color:var(--pos);display:flex">${ICON.check}</span><span>${state.toast}</span></div>` : ""}
+  `;
+
+  const scrollEl = document.getElementById("scrollArea");
+  const navBar = document.getElementById("navBar");
+  if (scrollEl && !animateScreen) {
+    scrollEl.scrollTop = prevScroll;
+    if (navBar && prevScroll > 26 && state.screen === "home") navBar.classList.add("scrolled");
+  }
+  if (scrollEl && navBar && state.screen === "home") {
+    scrollEl.addEventListener("scroll", () => {
+      navBar.classList.toggle("scrolled", scrollEl.scrollTop > 26);
+    }, { passive: true });
+  }
+
+  bindEvents();
+}
+
+function bindEvents() {
+  const byId = id => document.getElementById(id);
+
+  if (byId("openSyncBtn")) byId("openSyncBtn").onclick = () => {
+    state.syncSheet = { tab: "nearby", role: "host" };
+    render(false);
+  };
+  if (byId("quickSyncBtn")) byId("quickSyncBtn").onclick = () => {
+    state.syncSheet = { tab: "nearby", role: "host" };
+    render(false);
+  };
+  if (byId("openSettleBtn")) byId("openSettleBtn").onclick = () => navigate("settle", "push");
+  if (byId("addReceiptBtn")) byId("addReceiptBtn").onclick = () => {
+    state.addMode = "scan";
+    state.scanning = false;
+    state.draft = null;
+    navigate("add", "push");
+  };
+
+  document.querySelectorAll("[data-present]").forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.present;
+      if (state.presentIds.has(id)) {
+        if (state.presentIds.size > 1) state.presentIds.delete(id);
+      } else state.presentIds.add(id);
+      render(false);
+    };
+  });
+
+  document.querySelectorAll("[data-open-receipt]").forEach(btn => {
+    btn.onclick = () => {
+      state.activeReceiptId = btn.dataset.openReceipt;
+      navigate("receipt", "push");
+    };
+  });
+
+  if (byId("backHomeBtn")) byId("backHomeBtn").onclick = () => navigate("home", "pop");
+
+  if (byId("shareReceiptBtn")) byId("shareReceiptBtn").onclick = () => {
+    state.syncSheet = { tab: "nearby", role: "host" };
+    render(false);
+  };
+  if (byId("sendMyMarksBtn")) byId("sendMyMarksBtn").onclick = () => {
+    state.syncSheet = { tab: "nearby", role: "guest" };
+    render(false);
+  };
+  if (byId("splitLeftoverBtn")) byId("splitLeftoverBtn").onclick = () => splitUnassignedEvenly(state.activeReceiptId);
+
+  document.querySelectorAll("[data-toggle-item]").forEach(row => {
+    row.onclick = () => toggleMyShare(state.activeReceiptId, row.dataset.toggleItem);
+  });
+  document.querySelectorAll("[data-inc-item]").forEach(btn => {
+    btn.onclick = ev => adjustWeight(state.activeReceiptId, btn.dataset.incItem, state.currentUserId, 1, ev);
+  });
+  document.querySelectorAll("[data-dec-item]").forEach(btn => {
+    btn.onclick = ev => adjustWeight(state.activeReceiptId, btn.dataset.decItem, state.currentUserId, -1, ev);
+  });
+  document.querySelectorAll("[data-who-item]").forEach(btn => {
+    btn.onclick = ev => { ev.stopPropagation(); state.editSharesItemId = btn.dataset.whoItem; render(false); };
+  });
+  document.querySelectorAll("[data-toggle-adj]").forEach(btn => {
+    btn.onclick = () => {
+      const r = state.receipts.find(x => x.id === state.activeReceiptId);
+      const a = r?.adjustments.find(x => x.id === btn.dataset.toggleAdj);
+      if (a) { a.mode = a.mode === "proportional" ? "equal" : "proportional"; render(false); }
+    };
+  });
+
+  if (byId("modeScanBtn")) byId("modeScanBtn").onclick = () => { state.addMode = "scan"; state.draft = null; render(false); };
+  if (byId("modeManualBtn")) byId("modeManualBtn").onclick = () => {
+    state.addMode = "manual";
+    state.draft = {
+      merchant: "",
+      paidBy: state.currentUserId,
+      expectedTotal: null,
+      sourceNote: "Ручной ввод",
+      items: [{ id: "m1", name: "", price: 0 }, { id: "m2", name: "", price: 0 }],
+      adjustmentTitle: "",
+      adjustmentAmount: 0,
+    };
+    render(false);
+  };
+  if (byId("demoPaperBtn")) byId("demoPaperBtn").onclick = () => runDemoOcr("paper");
+  if (byId("demoScreenBtn")) byId("demoScreenBtn").onclick = () => runDemoOcr("delivery");
+
+  if (byId("draftMerchant")) byId("draftMerchant").oninput = e => { state.draft.merchant = e.target.value; };
+  if (byId("draftPayer")) byId("draftPayer").onchange = e => { state.draft.paidBy = e.target.value; };
+  document.querySelectorAll("[data-draft-name]").forEach(inp => {
+    inp.oninput = e => { state.draft.items[Number(inp.dataset.draftName)].name = e.target.value; };
+  });
+  document.querySelectorAll("[data-draft-price]").forEach(inp => {
+    inp.oninput = e => { state.draft.items[Number(inp.dataset.draftPrice)].price = Math.max(0, Math.round(Number(e.target.value || 0) * 100)); };
+    inp.onblur = () => render(false);
+  });
+  document.querySelectorAll("[data-draft-del]").forEach(btn => {
+    btn.onclick = () => { state.draft.items.splice(Number(btn.dataset.draftDel), 1); render(false); };
+  });
+  if (byId("addDraftRowBtn")) byId("addDraftRowBtn").onclick = () => {
+    state.draft.items.push({ id: `row_${Date.now()}`, name: "", price: 0 });
+    render(false);
+  };
+  if (byId("draftAdjTitle")) byId("draftAdjTitle").oninput = e => { state.draft.adjustmentTitle = e.target.value; };
+  if (byId("draftAdjAmt")) {
+    byId("draftAdjAmt").oninput = e => { state.draft.adjustmentAmount = Math.round(Number(e.target.value || 0) * 100); };
+    byId("draftAdjAmt").onblur = () => render(false);
+  }
+  if (byId("fixDiffBtn")) byId("fixDiffBtn").onclick = () => {
+    const itemsSum = state.draft.items.reduce((s, x) => s + (Number(x.price) || 0), 0);
+    state.draft.adjustmentAmount = state.draft.expectedTotal - itemsSum;
+    if (!state.draft.adjustmentTitle) state.draft.adjustmentTitle = "Сбор";
+    render(false);
+  };
+  if (byId("saveDraftBtn")) byId("saveDraftBtn").onclick = saveDraft;
+
+  document.querySelectorAll("[data-settle-idx]").forEach(btn => {
+    btn.onclick = () => {
+      const transfers = computeMinimalTransfers(computeGroupBalances());
+      const t = transfers[Number(btn.dataset.settleIdx)];
+      if (t) {
+        state.settlements.unshift({ id: `s_${Date.now()}`, from: t.from, to: t.to, amount: t.amount, dateLabel: "Только что" });
+        showToast(`Записали перевод ${fmtPlain(t.amount)}`);
+      }
+    };
+  });
+
+  if (byId("sheetBackdrop")) byId("sheetBackdrop").onclick = e => {
+    if (e.target.id === "sheetBackdrop") { state.syncSheet = null; render(false); }
+  };
+  if (byId("closeSheetBtn")) byId("closeSheetBtn").onclick = () => { state.syncSheet = null; render(false); };
+  document.querySelectorAll("[data-sync-tab]").forEach(btn => {
+    btn.onclick = () => { state.syncSheet.tab = btn.dataset.syncTab; render(false); };
+  });
+  document.querySelectorAll("[data-nearby-role]").forEach(btn => {
+    btn.onclick = () => { state.syncSheet.role = btn.dataset.nearbyRole; render(false); };
+  });
+  document.querySelectorAll("[data-sim-friend]").forEach(btn => {
+    btn.onclick = () => simulateFriendSync(btn.dataset.simFriend);
+  });
+  if (byId("simJoinBtn")) byId("simJoinBtn").onclick = () => {
+    state.syncSheet = null;
+    showToast("Подключено к комнате, данные обновлены");
+  };
+  if (byId("exportFileBtn")) byId("exportFileBtn").onclick = exportBundleFile;
+
+  if (byId("sharesBackdrop")) byId("sharesBackdrop").onclick = e => {
+    if (e.target.id === "sharesBackdrop") { state.editSharesItemId = null; render(false); }
+  };
+  if (byId("closeSharesBtn")) byId("closeSharesBtn").onclick = () => { state.editSharesItemId = null; render(false); };
+  if (byId("doneSharesBtn")) byId("doneSharesBtn").onclick = () => { state.editSharesItemId = null; render(false); };
+  document.querySelectorAll("[data-m-inc]").forEach(btn => {
+    btn.onclick = () => adjustWeight(state.activeReceiptId, state.editSharesItemId, btn.dataset.mInc, 1);
+  });
+  document.querySelectorAll("[data-m-dec]").forEach(btn => {
+    btn.onclick = () => adjustWeight(state.activeReceiptId, state.editSharesItemId, btn.dataset.mDec, -1);
+  });
+}
+
+render(false);
+</script>
+</body>
+</html>
