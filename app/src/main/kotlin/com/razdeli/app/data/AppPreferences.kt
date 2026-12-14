@@ -15,7 +15,7 @@ enum class ThemeMode {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
-    val heroAccent: HeroAccentPreset = HeroAccentPreset.BLUE,
+    val heroAccent: HeroAccentPreset = HeroAccentPreset.ZINC,
     val roundTransfersTo10: Boolean = false,
     val smartHabitsEnabled: Boolean = true,
     val relaySyncEnabled: Boolean = true,
@@ -44,9 +44,9 @@ class AppPreferences(context: Context) {
                 .distinct()
                 .ifEmpty { DEFAULT_RELAYS }
         }
-        val accentStr = prefs.getString(KEY_HERO_ACCENT, HeroAccentPreset.BLUE.name)
-        val accent = runCatching { HeroAccentPreset.valueOf(accentStr ?: HeroAccentPreset.BLUE.name) }
-            .getOrDefault(HeroAccentPreset.BLUE)
+        val accentStr = prefs.getString(KEY_HERO_ACCENT, HeroAccentPreset.ZINC.name)
+        val accent = runCatching { HeroAccentPreset.valueOf(accentStr ?: HeroAccentPreset.ZINC.name) }
+            .getOrDefault(HeroAccentPreset.ZINC)
         return AppSettings(
             themeMode = theme,
             dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),

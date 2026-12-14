@@ -497,13 +497,18 @@ fun HeroSwitch(
             .padding(vertical = 2.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
+        val thumbColor = if (checked && hero.isDark && color == HeroColor.PRIMARY && hero.isMonochrome) {
+            Color(0xFF09090B)
+        } else {
+            Color.White
+        }
         Box(
             modifier = Modifier
                 .offset(x = thumbOffset)
                 .size(24.dp)
                 .shadow(2.dp, CircleShape)
                 .clip(CircleShape)
-                .background(Color.White)
+                .background(thumbColor)
         )
     }
 }

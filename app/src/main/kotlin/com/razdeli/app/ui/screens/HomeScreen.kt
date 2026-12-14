@@ -339,26 +339,21 @@ fun HomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // Знаковое фоновое свечение HeroUI (subtle aurora mesh в верхней части экрана)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            hero.primary.copy(alpha = if (hero.isDark) 0.16f else 0.08f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(940f, 180f),
-                        radius = 780f,
-                    )
-                )
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            hero.secondary.copy(alpha = if (hero.isDark) 0.13f else 0.06f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(120f, 440f),
-                        radius = 680f,
-                    )
+                // В монохромном HeroUI — чистый контрастный холст без цветного тумана;
+                // при выборе цветного акцента — деликатный aurora-ореол
+                .then(
+                    if (!hero.isMonochrome) {
+                        Modifier.background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    hero.primary.copy(alpha = if (hero.isDark) 0.14f else 0.07f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(940f, 180f),
+                                radius = 780f,
+                            )
+                        )
+                    } else Modifier
                 )
                 .padding(innerPadding)
         ) {
@@ -599,7 +594,7 @@ fun HomeScreen(
                     HeroButton(
                         onClick = onQuickScanCamera,
                         color = HeroColor.PRIMARY,
-                        variant = HeroButtonVariant.SHADOW,
+                        variant = if (hero.isMonochrome) HeroButtonVariant.SOLID else HeroButtonVariant.SHADOW,
                         shape = CircleShape,
                         height = 44.dp,
                         contentPadding = PaddingValues(horizontal = 20.dp),
@@ -967,22 +962,27 @@ private fun HeroTurnCard(
     )
 
     HeroCard(
-        shape = RoundedCornerShape(24.dp),
-        backgroundColor = if (hero.isDark) Color(0xCC141418) else hero.content1,
+        shape = RoundedCornerShape(22.dp),
+        backgroundColor = hero.content1,
+        borderColor = hero.dividerStrong,
         contentPadding = PaddingValues(0.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            hero.primary.copy(alpha = if (hero.isDark) 0.18f else 0.09f),
-                            Color.Transparent,
-                        ),
-                        center = Offset(920f, 40f),
-                        radius = 680f,
-                    )
+                .then(
+                    if (!hero.isMonochrome) {
+                        Modifier.background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    hero.primary.copy(alpha = if (hero.isDark) 0.14f else 0.07f),
+                                    Color.Transparent,
+                                ),
+                                center = Offset(920f, 40f),
+                                radius = 640f,
+                            )
+                        )
+                    } else Modifier
                 )
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -1003,7 +1003,7 @@ private fun HeroTurnCard(
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.2.sp,
-                            color = hero.primary,
+                            color = hero.foregroundMuted,
                         )
                         HeroChip(
                             text = "${presentMemberIds.size} из ${members.size} за столом",
@@ -1081,7 +1081,7 @@ private fun HeroTurnCard(
                         HeroButton(
                             onClick = onOpenSettle,
                             color = HeroColor.PRIMARY,
-                            variant = HeroButtonVariant.FLAT,
+                            variant = if (hero.isMonochrome) HeroButtonVariant.BORDERED else HeroButtonVariant.FLAT,
                             shape = CircleShape,
                             height = 38.dp,
                             contentPadding = PaddingValues(horizontal = 14.dp),
@@ -1093,12 +1093,12 @@ private fun HeroTurnCard(
                     }
                 }
 
-                // Фирменный матовый футер HeroUI (`isFooterBlurred`): интерактивный ряд аватаров «За столом»
+                // Фирменный контрастный футер HeroUI: интерактивный ряд аватаров «За столом»
                 HorizontalDivider(color = hero.divider)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (hero.isDark) Color(0x991E1E24) else hero.content2.copy(alpha = 0.65f))
+                        .background(hero.content2)
                         .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),

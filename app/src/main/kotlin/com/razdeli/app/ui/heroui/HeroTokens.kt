@@ -6,15 +6,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Официальная система токенов HeroUI (ex-NextUI) v2/v3, адаптированная под Android Jetpack Compose.
- *
- * - Тёмная тема: OLED #000000 фон + Zinc слои content1 (#18181B), content2 (#27272A), content3 (#3F3F46)
- * - Светлая тема: чистый #FAFAFA фон + белые карточки #FFFFFF + Zinc слои content2 (#F4F4F5), content3 (#E4E4E7)
- * - Семантические цвета: Primary #006FEE, Secondary #9353D3, Success #17C964, Warning #F5A524, Danger #F31260
+ * Высококонтрастная монохромная система токенов HeroUI v3 (Zinc + чистый чёрный/белый акцент):
+ * - Тёмная тема: глубокий OLED #000000, контрастные карточки #111113 с чёткой гранью,
+ *   ослепительно белая главная кнопка #FFFFFF с чёрным текстом (контраст 21:1).
+ * - Светлая тема: чистый #F4F4F5 / #FFFFFF, чёткие контуры #D4D4D8,
+ *   глубокая чёрная главная кнопка #09090B с белым текстом (контраст 21:1).
+ * - Цвет используется строго по смыслу: зелёный плюс (#22C55E), красный минус (#F43F5E), янтарный статус.
  */
 @Immutable
 data class HeroPalette(
     val isDark: Boolean,
+    val isMonochrome: Boolean,
     val background: Color,
     val foreground: Color,
     val foregroundMuted: Color,
@@ -46,83 +48,91 @@ data class HeroPalette(
 )
 
 enum class HeroAccentPreset(val label: String, val lightHex: Long, val darkHex: Long) {
-    BLUE("Hero Blue", 0xFF006FEE, 0xFF006FEE),
-    VIOLET("Violet", 0xFF7828C8, 0xFF9353D3),
-    EMERALD("Emerald", 0xFF12A150, 0xFF17C964),
-    ROSE("Rose", 0xFFF31260, 0xFFF31260),
-    ZINC("Monochrome", 0xFF18181B, 0xFFFAFAFA),
+    ZINC("Monochrome", 0xFF09090B, 0xFFFFFFFF),
+    BLUE("Hero Blue", 0xFF006FEE, 0xFF338EF7),
+    VIOLET("Violet", 0xFF7828C8, 0xFFA855F7),
+    EMERALD("Emerald", 0xFF12A150, 0xFF22C55E),
+    ROSE("Rose", 0xFFE11D48, 0xFFF43F5E),
 }
 
 fun buildHeroPalette(
     darkTheme: Boolean,
-    accent: HeroAccentPreset = HeroAccentPreset.BLUE,
+    accent: HeroAccentPreset = HeroAccentPreset.ZINC,
 ): HeroPalette {
+    val mono = accent == HeroAccentPreset.ZINC
     val primary = Color(if (darkTheme) accent.darkHex else accent.lightHex)
-    val primaryFg = if (accent == HeroAccentPreset.ZINC && darkTheme) Color(0xFF09090B) else Color.White
-    val primaryFlatAlpha = if (darkTheme) 0.20f else 0.14f
+    val primaryFg = if (mono && darkTheme) Color(0xFF09090B) else Color.White
 
     return if (darkTheme) {
+        val primaryFlat = if (mono) Color(0xFF27272A) else primary.copy(alpha = 0.18f)
+        val secondary = if (mono) Color(0xFFE4E4E7) else Color(0xFFA855F7)
+        val secondaryFlat = if (mono) Color(0xFF27272A) else Color(0xFFA855F7).copy(alpha = 0.18f)
         HeroPalette(
             isDark = true,
+            isMonochrome = mono,
             background = Color(0xFF000000),
-            foreground = Color(0xFFFAFAFA),
+            foreground = Color(0xFFFFFFFF),
             foregroundMuted = Color(0xFFA1A1AA),
             foregroundSubtle = Color(0xFF71717A),
-            content1 = Color(0xFF141417),
-            content2 = Color(0xFF1F1F23),
-            content3 = Color(0xFF2E2E34),
-            content4 = Color(0xFF52525B),
-            divider = Color(0x16FFFFFF),
-            dividerStrong = Color(0x28FFFFFF),
+            content1 = Color(0xFF111113),
+            content2 = Color(0xFF1C1C20),
+            content3 = Color(0xFF27272A),
+            content4 = Color(0xFF3F3F46),
+            divider = Color(0x24FFFFFF),
+            dividerStrong = Color(0x38FFFFFF),
             primary = primary,
             primaryForeground = primaryFg,
-            primaryFlat = primary.copy(alpha = primaryFlatAlpha),
-            secondary = Color(0xFF9353D3),
-            secondaryForeground = Color.White,
-            secondaryFlat = Color(0xFF9353D3).copy(alpha = 0.20f),
-            success = Color(0xFF17C964),
-            successForeground = Color(0xFF052814),
-            successFlat = Color(0xFF17C964).copy(alpha = 0.18f),
-            warning = Color(0xFFF5A524),
-            warningForeground = Color(0xFF312107),
-            warningFlat = Color(0xFFF5A524).copy(alpha = 0.18f),
-            danger = Color(0xFFF31260),
+            primaryFlat = primaryFlat,
+            secondary = secondary,
+            secondaryForeground = Color(0xFF09090B),
+            secondaryFlat = secondaryFlat,
+            success = Color(0xFF22C55E),
+            successForeground = Color(0xFF052E16),
+            successFlat = Color(0xFF22C55E).copy(alpha = 0.16f),
+            warning = Color(0xFFF59E0B),
+            warningForeground = Color(0xFF2B1B04),
+            warningFlat = Color(0xFFF59E0B).copy(alpha = 0.16f),
+            danger = Color(0xFFF43F5E),
             dangerForeground = Color.White,
-            dangerFlat = Color(0xFFF31260).copy(alpha = 0.20f),
-            default = Color(0xFF3F3F46),
-            defaultForeground = Color(0xFFECEDEE),
-            defaultFlat = Color(0xFF27272A),
+            dangerFlat = Color(0xFFF43F5E).copy(alpha = 0.16f),
+            default = Color(0xFF27272A),
+            defaultForeground = Color(0xFFFAFAFA),
+            defaultFlat = Color(0xFF1C1C20),
         )
     } else {
+        val primaryFlat = if (mono) Color(0xFFF4F4F5) else primary.copy(alpha = 0.12f)
+        val secondary = if (mono) Color(0xFF27272A) else Color(0xFF7828C8)
+        val secondaryFlat = if (mono) Color(0xFFF4F4F5) else Color(0xFF7828C8).copy(alpha = 0.12f)
         HeroPalette(
             isDark = false,
-            background = Color(0xFFF7F8FA),
+            isMonochrome = mono,
+            background = Color(0xFFF4F4F5),
             foreground = Color(0xFF09090B),
-            foregroundMuted = Color(0xFF71717A),
-            foregroundSubtle = Color(0xFFA1A1AA),
+            foregroundMuted = Color(0xFF52525B),
+            foregroundSubtle = Color(0xFF71717A),
             content1 = Color(0xFFFFFFFF),
             content2 = Color(0xFFF4F4F5),
             content3 = Color(0xFFE4E4E7),
             content4 = Color(0xFFD4D4D8),
-            divider = Color(0x0F09090B),
-            dividerStrong = Color(0x1C09090B),
+            divider = Color(0xFFE4E4E7),
+            dividerStrong = Color(0xFFD4D4D8),
             primary = primary,
             primaryForeground = primaryFg,
-            primaryFlat = primary.copy(alpha = primaryFlatAlpha),
-            secondary = Color(0xFF7828C8),
+            primaryFlat = primaryFlat,
+            secondary = secondary,
             secondaryForeground = Color.White,
-            secondaryFlat = Color(0xFF7828C8).copy(alpha = 0.12f),
-            success = Color(0xFF12A150),
+            secondaryFlat = secondaryFlat,
+            success = Color(0xFF15803D),
             successForeground = Color.White,
-            successFlat = Color(0xFF17C964).copy(alpha = 0.15f),
-            warning = Color(0xFFC4841D),
+            successFlat = Color(0xFF22C55E).copy(alpha = 0.14f),
+            warning = Color(0xFFB45309),
             warningForeground = Color.White,
-            warningFlat = Color(0xFFF5A524).copy(alpha = 0.16f),
-            danger = Color(0xFFF31260),
+            warningFlat = Color(0xFFF59E0B).copy(alpha = 0.15f),
+            danger = Color(0xFFE11D48),
             dangerForeground = Color.White,
-            dangerFlat = Color(0xFFF31260).copy(alpha = 0.13f),
-            default = Color(0xFFD4D4D8),
-            defaultForeground = Color(0xFF11181C),
+            dangerFlat = Color(0xFFF43F5E).copy(alpha = 0.12f),
+            default = Color(0xFFE4E4E7),
+            defaultForeground = Color(0xFF09090B),
             defaultFlat = Color(0xFFF4F4F5),
         )
     }

@@ -185,21 +185,29 @@ fun MemberAvatar(
     ringGapColor: Color = Color.Transparent,
     modifier: Modifier = Modifier,
 ) {
+    val hero = com.razdeli.app.ui.heroui.HeroTheme.colors
     val spec = remember(colorHex) { AvatarSpec.parse(colorHex) }
-    val baseColor = remember(spec.colorHex) { parseHexColor(spec.colorHex) }
+    val baseColor = remember(spec.colorHex, hero.isMonochrome, hero.isDark) {
+        if (hero.isMonochrome) {
+            if (hero.isDark) Color(0xFF27272A) else Color(0xFFE4E4E7)
+        } else {
+            parseHexColor(spec.colorHex)
+        }
+    }
+    val initialFg = if (hero.isMonochrome && !hero.isDark) Color(0xFF09090B) else Color.White
     val gradientBrush = remember(baseColor) {
         androidx.compose.ui.graphics.Brush.linearGradient(
             colors = listOf(
                 Color(
-                    red = (baseColor.red * 1.18f).coerceAtMost(1f),
-                    green = (baseColor.green * 1.18f).coerceAtMost(1f),
-                    blue = (baseColor.blue * 1.18f).coerceAtMost(1f),
+                    red = (baseColor.red * 1.12f).coerceAtMost(1f),
+                    green = (baseColor.green * 1.12f).coerceAtMost(1f),
+                    blue = (baseColor.blue * 1.12f).coerceAtMost(1f),
                     alpha = 1f,
                 ),
                 Color(
-                    red = baseColor.red * 0.78f,
-                    green = baseColor.green * 0.78f,
-                    blue = baseColor.blue * 0.78f,
+                    red = baseColor.red * 0.88f,
+                    green = baseColor.green * 0.88f,
+                    blue = baseColor.blue * 0.88f,
                     alpha = 1f,
                 ),
             )
@@ -250,7 +258,7 @@ fun MemberAvatar(
         } else {
             Text(
                 text = initials,
-                color = Color.White,
+                color = initialFg,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.34f).sp,
                 letterSpacing = 0.2.sp,
