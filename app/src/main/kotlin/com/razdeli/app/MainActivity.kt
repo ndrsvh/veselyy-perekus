@@ -25,11 +25,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,9 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.razdeli.app.data.AppPreferences
+import com.razdeli.app.data.AvatarPhotoStore
+import com.razdeli.app.data.LocalAvatarPhotoStore
 import com.razdeli.app.data.RazdeliDatabaseHelper
 import com.razdeli.app.data.RazdeliRepository
 import com.razdeli.app.data.ReceiptPhotoStore
+import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
 import com.razdeli.app.sync.NearbyRoomManager
@@ -55,6 +61,7 @@ import com.razdeli.app.ui.screens.HomeScreen
 import com.razdeli.app.ui.screens.LocalAiModelSheet
 import com.razdeli.app.ui.screens.OnboardingScreen
 import com.razdeli.app.ui.screens.ReceiptDetailScreen
+import com.razdeli.app.ui.screens.SettingsScreen
 import com.razdeli.app.ui.screens.SettleScreen
 import com.razdeli.app.ui.screens.SyncBottomSheet
 import com.razdeli.app.ui.theme.RazdeliTheme
@@ -67,8 +74,10 @@ class MainActivity : ComponentActivity() {
     private val modelManager by lazy { LocalModelManager(applicationContext) }
     private val vlmEngine by lazy { LocalVlmReceiptEngine(applicationContext) }
     private val photoStore by lazy { ReceiptPhotoStore(applicationContext) }
+    private val avatarStore by lazy { AvatarPhotoStore(applicationContext) }
+    private val preferences by lazy { AppPreferences(applicationContext) }
     private val viewModel: RazdeliAppViewModel by viewModels {
-        RazdeliAppViewModel.Factory(repository, nearbyManager, modelManager, vlmEngine, photoStore)
+        RazdeliAppViewModel.Factory(repository, nearbyManager, modelManager, vlmEngine, photoStore, avatarStore, preferences)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,7 +89,13 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            val isDark by viewModel.darkTheme.collectAsState()
+            val settings by viewModel.settings.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val isDark = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
             LaunchedEffect(isDark) {
                 val style = if (isDark) {
                     SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -89,8 +104,10 @@ class MainActivity : ComponentActivity() {
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            RazdeliTheme(darkTheme = isDark) {
-                RazdeliRoot(viewModel = viewModel)
+            CompositionLocalProvider(LocalAvatarPhotoStore provides avatarStore) {
+                RazdeliTheme(darkTheme = isDark, dynamicColor = settings.dynamicColor) {
+                    RazdeliRoot(viewModel = viewModel)
+                }
             }
         }
     }
@@ -132,7 +149,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val context = LocalContext.current
     val screen by viewModel.screen.collectAsState()
     val isBack by viewModel.isBackNavigation.collectAsState()
-    val isDark by viewModel.darkTheme.collectAsState()
+    val settings by viewModel.settings.collectAsState()
     val profile by viewModel.profile.collectAsState()
     val groups by viewModel.groups.collectAsState()
     val groupState by viewModel.activeGroupState.collectAsState()
@@ -226,10 +243,9 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     groupState = groupState,
                     balanceSummary = balanceSummary,
                     presentMemberIds = presentIds,
-                    isDarkTheme = isDark,
                     nearbyPeersCount = nearbyState.connectedPeers.size,
                     localAiReady = localModelState.isReadyAndEnabled,
-                    onToggleTheme = viewModel::toggleTheme,
+                    onOpenSettings = { viewModel.navigateTo(AppScreen.Settings, back = false) },
                     onOpenAiSheet = viewModel::openAiSheet,
                     onTogglePresence = viewModel::togglePresence,
                     onSelectGroup = viewModel::selectGroup,
@@ -258,6 +274,8 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
                     onAddMember = viewModel::addManualMember,
                     onUpdateMember = viewModel::updateMember,
+                    onPickMemberPhoto = viewModel::setMemberAvatarPhoto,
+                    onDeleteMemberPhoto = viewModel::deleteMemberAvatarPhoto,
                 )
 
                 is AppScreen.ReceiptDetail -> ReceiptDetailScreen(
@@ -267,6 +285,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     groupState = groupState,
                     balanceSummary = balanceSummary,
                     presentMemberIds = presentIds,
+                    smartHabitsEnabled = settings.smartHabitsEnabled,
                     hasSavedPhoto = viewModel.photoStore.hasPhoto(current.receiptId),
                     onLoadPhoto = { viewModel.photoStore.loadBitmap(current.receiptId) },
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
@@ -318,9 +337,37 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                 AppScreen.Settle -> SettleScreen(
                     groupState = groupState,
                     balanceSummary = balanceSummary,
+                    initialRoundTo10 = settings.roundTransfersTo10,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
                     onRecordTransfer = viewModel::recordSettlement,
                     onCopyToast = viewModel::showToast,
+                )
+
+                AppScreen.Settings -> SettingsScreen(
+                    profile = profile,
+                    settings = settings,
+                    localModelState = localModelState,
+                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                    onUpdateProfile = viewModel::updateMyProfile,
+                    onPickProfilePhoto = { uri ->
+                        profile?.memberId?.let { id -> viewModel.setMemberAvatarPhoto(id, uri) }
+                    },
+                    onDeleteProfilePhoto = {
+                        profile?.memberId?.let { id -> viewModel.deleteMemberAvatarPhoto(id) }
+                    },
+                    onSetThemeMode = viewModel::setThemeMode,
+                    onSetDynamicColor = viewModel::setDynamicColor,
+                    onSetRoundTo10 = viewModel::setRoundTransfersTo10,
+                    onSetSmartHabits = viewModel::setSmartHabitsEnabled,
+                    onOpenAiSheet = viewModel::openAiSheet,
+                    onExportFile = {
+                        viewModel.exportActiveGroupBytes()?.let { (name, bytes) ->
+                            RazdeliFileShare.shareBundleFile(context, name, bytes)
+                        }
+                    },
+                    onImportFile = {
+                        filePicker.launch(arrayOf("application/octet-stream", "*/*"))
+                    },
                 )
             }
         }

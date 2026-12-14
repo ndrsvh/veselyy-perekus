@@ -67,6 +67,7 @@ import java.util.Locale
 fun SettleScreen(
     groupState: GroupState?,
     balanceSummary: BalanceSummary?,
+    initialRoundTo10: Boolean = false,
     onBack: () -> Unit,
     onRecordTransfer: (fromId: String, toId: String, amountMinor: Long) -> Unit,
     onCopyToast: (String) -> Unit = {},
@@ -78,7 +79,7 @@ fun SettleScreen(
     val summary = balanceSummary ?: return
     val transfers = summary.minimalTransfers
     val settlements = state.settlements.values.sortedByDescending { it.settledAtMs }
-    var roundTo10 by remember { mutableStateOf(false) }
+    var roundTo10 by remember(initialRoundTo10) { mutableStateOf(initialRoundTo10) }
 
     Column(
         modifier = Modifier

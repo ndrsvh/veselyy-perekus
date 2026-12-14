@@ -4,10 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import com.razdeli.app.data.AppPreferences
+import com.razdeli.app.data.AppSettings
+import com.razdeli.app.data.AvatarPhotoStore
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.data.RazdeliRepository
 import com.razdeli.app.data.ReceiptPhotoStore
+import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelUiState
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
@@ -31,6 +35,7 @@ sealed interface AppScreen {
     data class ReceiptDetail(val receiptId: String) : AppScreen
     data class AddReceipt(val startManual: Boolean = false, val editReceiptId: String? = null) : AppScreen
     data object Settle : AppScreen
+    data object Settings : AppScreen
 }
 
 enum class SyncSheetTab { NEARBY, FILE }
@@ -47,6 +52,8 @@ class RazdeliAppViewModel(
     val modelManager: LocalModelManager,
     val vlmEngine: LocalVlmReceiptEngine,
     val photoStore: ReceiptPhotoStore,
+    val avatarStore: AvatarPhotoStore,
+    val preferences: AppPreferences,
 ) : ViewModel() {
 
     val profile: StateFlow<LocalProfile?> = repository.profile
@@ -56,6 +63,7 @@ class RazdeliAppViewModel(
     val balanceSummary: StateFlow<BalanceSummary?> = repository.activeBalanceSummary
     val nearbyState: StateFlow<NearbyRoomState> = nearby.state
     val localModelState: StateFlow<LocalModelUiState> = modelManager.state
+    val settings: StateFlow<AppSettings> = preferences.settings
 
     private val _showAiSheet = MutableStateFlow(false)
     val showAiSheet: StateFlow<Boolean> = _showAiSheet.asStateFlow()
@@ -122,8 +130,33 @@ class RazdeliAppViewModel(
         }
     }
 
-    fun toggleTheme() {
-        _darkTheme.value = !_darkTheme.value
+    fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
+    fun setDynamicColor(enabled: Boolean) = preferences.setDynamicColor(enabled)
+    fun setRoundTransfersTo10(enabled: Boolean) = preferences.setRoundTransfersTo10(enabled)
+    fun setSmartHabitsEnabled(enabled: Boolean) = preferences.setSmartHabitsEnabled(enabled)
+
+    fun updateMyProfile(displayName: String, avatarSpecEncoded: String) {
+        val me = profile.value ?: return
+        val gid = activeGroupState.value?.groupId
+        if (gid != null) {
+            repository.updateMember(gid, me.memberId, displayName, avatarSpecEncoded)
+        } else {
+            repository.createOrUpdateProfile(displayName, avatarSpecEncoded)
+        }
+        showToast("Профиль обновлён")
+    }
+
+    fun setMemberAvatarPhoto(memberId: String, uri: Uri) {
+        if (avatarStore.saveFromUri(memberId, uri)) {
+            showToast("Фото аватарки сохранено")
+        } else {
+            showToast("Не удалось загрузить фото")
+        }
+    }
+
+    fun deleteMemberAvatarPhoto(memberId: String) {
+        avatarStore.deletePhoto(memberId)
+        showToast("Фото аватарки удалено")
     }
 
     fun showToast(message: String) {
@@ -350,9 +383,11 @@ class RazdeliAppViewModel(
         private val modelManager: LocalModelManager,
         private val vlmEngine: LocalVlmReceiptEngine,
         private val photoStore: ReceiptPhotoStore,
+        private val avatarStore: AvatarPhotoStore,
+        private val preferences: AppPreferences,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            RazdeliAppViewModel(repository, nearby, modelManager, vlmEngine, photoStore) as T
+            RazdeliAppViewModel(repository, nearby, modelManager, vlmEngine, photoStore, avatarStore, preferences) as T
     }
 }

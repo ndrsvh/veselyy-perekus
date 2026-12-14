@@ -97,6 +97,7 @@ fun ReceiptDetailScreen(
     groupState: GroupState?,
     balanceSummary: BalanceSummary?,
     presentMemberIds: Set<String> = emptySet(),
+    smartHabitsEnabled: Boolean = true,
     hasSavedPhoto: Boolean = false,
     onLoadPhoto: () -> Bitmap? = { null },
     onBack: () -> Unit,
@@ -119,8 +120,8 @@ fun ReceiptDetailScreen(
     val unassignedCount = bd?.unassignedItemIds?.size ?: 0
     val doneCount = receipt.items.size - unassignedCount
     val progressRatio = if (receipt.items.isNotEmpty()) doneCount.toFloat() / receipt.items.size else 1f
-    val habitPredictions = remember(state, receipt, presentMemberIds) {
-        HabitPredictor.predictForReceipt(state, receipt, presentMemberIds)
+    val habitPredictions = remember(state, receipt, presentMemberIds, smartHabitsEnabled) {
+        if (smartHabitsEnabled) HabitPredictor.predictForReceipt(state, receipt, presentMemberIds) else emptyList()
     }
 
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -378,40 +379,30 @@ fun ReceiptDetailScreen(
                         ) {
                             membersList.forEach { member ->
                                 val selected = member.memberId == activeMarkerId
-                                val mColor = parseHexColor(member.avatarColorHex)
-                                val corner by animateDpAsState(
-                                    targetValue = if (selected) 22.dp else 14.dp,
-                                    animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
-                                    label = "markerCorner",
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .height(40.dp)
-                                        .clip(RoundedCornerShape(corner))
-                                        .background(if (selected) mColor.copy(alpha = 0.22f) else colors.surface1)
-                                        .border(
-                                            width = if (selected) 1.4.dp else 0.5.dp,
-                                            color = if (selected) mColor else colors.hairline,
-                                            shape = RoundedCornerShape(corner),
-                                        )
-                                        .appleClickable(pressedScale = 0.94f, haptic = true) {
-                                            activeMarkerId = member.memberId
-                                        }
-                                        .padding(start = 6.dp, end = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                val scheme = MaterialTheme.colorScheme
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow,
+                                    onClick = { activeMarkerId = member.memberId },
+                                    modifier = Modifier.height(42.dp),
                                 ) {
-                                    MemberAvatar(
-                                        name = member.displayName,
-                                        colorHex = member.avatarColorHex,
-                                        size = 28.dp,
-                                    )
-                                    Text(
-                                        text = if (member.memberId == myMemberId) "${member.displayName} (я)" else member.displayName,
-                                        color = if (selected) colors.text else colors.text2,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    )
+                                    Row(
+                                        modifier = Modifier.padding(start = 6.dp, end = 14.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        MemberAvatar(
+                                            name = member.displayName,
+                                            colorHex = member.avatarColorHex,
+                                            size = 30.dp,
+                                            memberId = member.memberId,
+                                        )
+                                        Text(
+                                            text = if (member.memberId == myMemberId) "${member.displayName} (я)" else member.displayName,
+                                            color = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                            style = MaterialTheme.typography.labelLarge,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -423,42 +414,37 @@ fun ReceiptDetailScreen(
                     val markerWeight = shares[activeMarkerId] ?: 0
                     val isSelected = markerWeight > 0
                     val markerShareMinor = bd?.itemSharesMinor?.get(item.itemId)?.get(activeMarkerId) ?: 0L
+                    val scheme = MaterialTheme.colorScheme
 
                     val corner by animateDpAsState(
-                        targetValue = if (isSelected) 24.dp else 18.dp,
+                        targetValue = if (isSelected) 26.dp else 20.dp,
                         animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
                         label = "dishCorner",
                     )
-                    val borderColor by animateColorAsState(
-                        targetValue = if (isSelected) activeMarkerColor.copy(alpha = 0.65f) else colors.hairline,
-                        label = "dishBorder",
-                    )
-                    val bgTint by animateColorAsState(
-                        targetValue = if (isSelected) activeMarkerColor.copy(alpha = 0.13f) else Color.Transparent,
+                    val containerColor by animateColorAsState(
+                        targetValue = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerLow,
                         label = "dishBg",
                     )
-                    val shape = RoundedCornerShape(corner)
+                    val contentColor = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(shape)
-                            .background(colors.surface1)
-                            .background(bgTint)
-                            .border(if (isSelected) 1.2.dp else 0.5.dp, borderColor, shape)
-                            .appleClickable(pressedScale = 0.985f, haptic = true) {
-                                onToggleShareForMember(item.itemId, activeMarkerId)
-                            }
-                            .padding(horizontal = 15.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(corner),
+                        color = containerColor,
+                        contentColor = contentColor,
+                        onClick = { onToggleShareForMember(item.itemId, activeMarkerId) },
                     ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.Top,
                         ) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(11.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.Top,
                                 modifier = Modifier.weight(1f),
                             ) {
@@ -467,10 +453,10 @@ fun ReceiptDetailScreen(
                                         .padding(top = 1.dp)
                                         .size(22.dp)
                                         .clip(CircleShape)
-                                        .background(if (isSelected) activeMarkerColor else Color.Transparent)
+                                        .background(if (isSelected) scheme.primary else Color.Transparent)
                                         .border(
                                             1.5.dp,
-                                            if (isSelected) activeMarkerColor else colors.hairlineStrong,
+                                            if (isSelected) scheme.primary else scheme.outline,
                                             CircleShape,
                                         ),
                                     contentAlignment = Alignment.Center,
@@ -479,7 +465,7 @@ fun ReceiptDetailScreen(
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
                                             contentDescription = null,
-                                            tint = Color.White,
+                                            tint = scheme.onPrimary,
                                             modifier = Modifier.size(14.dp),
                                         )
                                     }
@@ -487,23 +473,20 @@ fun ReceiptDetailScreen(
 
                                 Text(
                                     text = item.name,
-                                    color = colors.text,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    lineHeight = 20.sp,
+                                    color = contentColor,
+                                    style = MaterialTheme.typography.titleMedium,
                                 )
                             }
 
                             Spacer(modifier = Modifier.width(8.dp))
 
                             Column(horizontalAlignment = Alignment.End) {
-                                FormattedMoneyText(minor = item.totalMinor, fontSize = 15.sp, color = colors.text)
+                                FormattedMoneyText(minor = item.totalMinor, fontSize = 15.sp, color = contentColor)
                                 if (markerShareMinor > 0L) {
                                     Text(
                                         text = MoneyMath.formatRubles(markerShareMinor),
-                                        color = activeMarkerColor,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isSelected) scheme.primary else contentColor.copy(alpha = 0.72f),
+                                        style = MaterialTheme.typography.labelMedium,
                                         modifier = Modifier.padding(top = 2.dp),
                                     )
                                 }
@@ -590,23 +573,23 @@ fun ReceiptDetailScreen(
                                     MicroPillButton("−") { onAdjustShare(item.itemId, activeMarkerId, -1) }
                                     MicroPillButton("+") { onAdjustShare(item.itemId, activeMarkerId, 1) }
                                 }
-                                Box(
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.surface2)
-                                        .border(0.5.dp, colors.hairlineStrong, CircleShape)
-                                        .appleClickable { editWhoItemId = item.itemId },
-                                    contentAlignment = Alignment.Center,
+                                Surface(
+                                    shape = CircleShape,
+                                    color = scheme.surfaceContainerHighest,
+                                    onClick = { editWhoItemId = item.itemId },
+                                    modifier = Modifier.size(30.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Group,
-                                        contentDescription = "Друзья",
-                                        tint = colors.text,
-                                        modifier = Modifier.size(14.dp),
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Group,
+                                            contentDescription = "Друзья",
+                                            tint = scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
                                 }
                             }
+                        }
                         }
                     }
                 }
@@ -796,7 +779,12 @@ fun ReceiptDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                MemberAvatar(member.displayName, member.avatarColorHex, size = 30.dp)
+                                MemberAvatar(
+                                    name = member.displayName,
+                                    colorHex = member.avatarColorHex,
+                                    size = 34.dp,
+                                    memberId = member.memberId,
+                                )
                                 Text(member.displayName, color = colors.text, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                             }
                             Row(

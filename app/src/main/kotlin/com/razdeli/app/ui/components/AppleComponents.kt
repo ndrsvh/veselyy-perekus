@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -58,9 +60,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
@@ -72,6 +76,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.razdeli.app.data.AvatarSpec
+import com.razdeli.app.data.LocalAvatarPhotoStore
 import com.razdeli.app.ui.theme.LocalRazdeliColors
 import kotlin.math.abs
 
@@ -143,7 +149,7 @@ fun Modifier.glassBorder(
 }
 
 fun parseHexColor(hex: String, fallback: Color = Color(0xFF0B57D0)): Color {
-    val clean = hex.removePrefix("#")
+    val clean = AvatarSpec.parse(hex).colorHex.removePrefix("#")
     return runCatching {
         when (clean.length) {
             6 -> Color(0xFF000000 or clean.toLong(16))
@@ -175,10 +181,11 @@ fun MemberAvatar(
     name: String,
     colorHex: String,
     size: Dp = 40.dp,
+    memberId: String? = null,
     modifier: Modifier = Modifier,
 ) {
-    val bg = remember(colorHex) { parseHexColor(colorHex) }
-    val fontSize = (size.value * 0.34f).sp
+    val spec = remember(colorHex) { AvatarSpec.parse(colorHex) }
+    val bg = remember(spec.colorHex) { parseHexColor(spec.colorHex) }
     val initials = remember(name) { memberInitials(name) }
     val polygon = remember(name) {
         val shapes = listOf(
@@ -193,6 +200,12 @@ fun MemberAvatar(
     }
     val shape = polygon.toShape()
 
+    val photoStore = LocalAvatarPhotoStore.current
+    val rev = photoStore?.revision?.collectAsState()?.value ?: 0
+    val photoBitmap = remember(memberId, rev, photoStore) {
+        if (memberId != null && photoStore != null) photoStore.loadBitmap(memberId) else null
+    }
+
     Box(
         modifier = modifier
             .size(size)
@@ -200,13 +213,28 @@ fun MemberAvatar(
             .background(bg),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = initials,
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = fontSize,
-            maxLines = 1,
-        )
+        if (photoBitmap != null) {
+            Image(
+                bitmap = photoBitmap.asImageBitmap(),
+                contentDescription = name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (!spec.emoji.isNullOrBlank()) {
+            Text(
+                text = spec.emoji,
+                fontSize = (size.value * 0.46f).sp,
+                maxLines = 1,
+            )
+        } else {
+            Text(
+                text = initials,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.34f).sp,
+                maxLines = 1,
+            )
+        }
     }
 }
 
