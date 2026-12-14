@@ -147,55 +147,44 @@ fun SettleScreen(
         )
 
         LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (transfers.isNotEmpty()) {
-                item(key = "settle_summary") {
-                    HeroCard(contentPadding = PaddingValues(18.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "К переводу",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = hero.foregroundMuted,
-                                    )
-                                    FormattedMoneyText(
-                                        minor = totalToTransferMinor,
-                                        fontSize = 26.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = hero.foreground,
-                                    )
-                                }
-                                val countLabel = when {
-                                    transfers.size % 100 in 11..14 -> "${transfers.size} переводов"
-                                    transfers.size % 10 == 1 -> "${transfers.size} перевод"
-                                    transfers.size % 10 in 2..4 -> "${transfers.size} перевода"
-                                    else -> "${transfers.size} переводов"
-                                }
-                                HeroChip(
-                                    text = countLabel,
-                                    color = HeroColor.DEFAULT,
-                                    variant = HeroChipVariant.FLAT,
-                                )
-                            }
-                            Text(
-                                text = "Алгоритм свёл все долги комнаты к минимальному числу переводов.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = hero.foregroundMuted,
-                            )
-                            HeroTabs(
-                                tabs = listOf("До копеек", "Округлить до 10 ₽"),
-                                selectedIndex = if (roundTo10) 1 else 0,
-                                onSelect = { roundTo10 = it == 1 },
-                            )
-                        }
+                item(key = "settle_editorial_hero") {
+                    val countLabel = when {
+                        transfers.size % 100 in 11..14 -> "${transfers.size} переводов"
+                        transfers.size % 10 == 1 -> "${transfers.size} перевод"
+                        transfers.size % 10 in 2..4 -> "${transfers.size} перевода"
+                        else -> "${transfers.size} переводов"
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "К ПЕРЕВОДУ ($countLabel)",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.8.sp,
+                            color = hero.foregroundMuted,
+                        )
+                        FormattedMoneyText(
+                            minor = totalToTransferMinor,
+                            fontSize = 38.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = hero.foreground,
+                        )
+                        HeroTabs(
+                            tabs = listOf("До копеек", "Округлить до 10 ₽"),
+                            selectedIndex = if (roundTo10) 1 else 0,
+                            onSelect = { roundTo10 = it == 1 },
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
                     }
                 }
             }
@@ -232,81 +221,76 @@ fun SettleScreen(
                     }
                 }
             } else {
-                item {
-                    HeroCard(contentPadding = PaddingValues(0.dp)) {
-                        transfers.forEachIndexed { idx, transfer ->
-                            val from = state.members[transfer.fromMemberId]
-                            val to = state.members[transfer.toMemberId]
-                            val fromName = from?.displayName ?: "Участник"
-                            val toName = to?.displayName ?: "Участник"
-                            val displayAmount = if (roundTo10) {
-                                ShareSummaryFormatter.roundMinorTo10Rubles(transfer.amountMinor)
-                            } else {
-                                transfer.amountMinor
-                            }
+                items(transfers.size, key = { idx -> "${transfers[idx].fromMemberId}_${transfers[idx].toMemberId}_$idx" }) { idx ->
+                    val transfer = transfers[idx]
+                    val from = state.members[transfer.fromMemberId]
+                    val to = state.members[transfer.toMemberId]
+                    val fromName = from?.displayName ?: "Участник"
+                    val toName = to?.displayName ?: "Участник"
+                    val displayAmount = if (roundTo10) {
+                        ShareSummaryFormatter.roundMinorTo10Rubles(transfer.amountMinor)
+                    } else {
+                        transfer.amountMinor
+                    }
 
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    HeroCard(
+                        shape = RoundedCornerShape(22.dp),
+                        contentPadding = PaddingValues(16.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        MemberAvatar(fromName, from?.avatarColorHex ?: "#F31260", size = 34.dp, memberId = from?.memberId)
-                                        Text(fromName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
-                                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = hero.foregroundMuted, modifier = Modifier.size(16.dp))
-                                        MemberAvatar(toName, to?.avatarColorHex ?: "#17C964", size = 34.dp, memberId = to?.memberId)
-                                        Text(toName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
-                                    }
-                                    FormattedMoneyText(
-                                        minor = displayAmount,
-                                        fontSize = 18.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = hero.foreground,
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f),
                                 ) {
-                                    HeroButton(
-                                        onClick = { onRecordTransfer(transfer.fromMemberId, transfer.toMemberId, displayAmount) },
-                                        color = HeroColor.PRIMARY,
-                                        variant = HeroButtonVariant.FLAT,
-                                        height = 40.dp,
-                                        modifier = Modifier.weight(1f),
-                                    ) {
-                                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(17.dp))
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("Отметить перевод", style = MaterialTheme.typography.labelLarge)
-                                    }
-                                    HeroIconButton(
-                                        icon = Icons.Rounded.ContentCopy,
-                                        contentDescription = "Скопировать перевод",
-                                        onClick = {
-                                            val text = "$fromName → $toName: ${MoneyMath.formatRubles(displayAmount)}"
-                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            cm.setPrimaryClip(ClipData.newPlainText("Перевод", text))
-                                            onCopyToast("Скопировали перевод")
-                                        },
-                                        size = 40.dp,
-                                        iconSize = 18.dp,
-                                    )
+                                    MemberAvatar(fromName, from?.avatarColorHex ?: "#F31260", size = 34.dp, memberId = from?.memberId)
+                                    Text(fromName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = hero.foregroundMuted, modifier = Modifier.size(16.dp))
+                                    MemberAvatar(toName, to?.avatarColorHex ?: "#17C964", size = 34.dp, memberId = to?.memberId)
+                                    Text(toName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
                                 }
+                                FormattedMoneyText(
+                                    minor = displayAmount,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = hero.foreground,
+                                )
                             }
 
-                            if (idx < transfers.lastIndex) {
-                                HorizontalDivider(color = hero.divider)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HeroButton(
+                                    onClick = { onRecordTransfer(transfer.fromMemberId, transfer.toMemberId, displayAmount) },
+                                    color = HeroColor.DEFAULT,
+                                    variant = HeroButtonVariant.FLAT,
+                                    shape = CircleShape,
+                                    height = 42.dp,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(17.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Отметить перевод", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                }
+                                HeroIconButton(
+                                    icon = Icons.Rounded.ContentCopy,
+                                    contentDescription = "Скопировать перевод",
+                                    onClick = {
+                                        val text = "$fromName → $toName: ${MoneyMath.formatRubles(displayAmount)}"
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("Перевод", text))
+                                        onCopyToast("Скопировали перевод")
+                                    },
+                                    size = 42.dp,
+                                    iconSize = 18.dp,
+                                    shape = CircleShape,
+                                )
                             }
                         }
                     }
@@ -318,8 +302,10 @@ fun SettleScreen(
                         color = HeroColor.PRIMARY,
                         variant = HeroButtonVariant.SOLID,
                         shape = CircleShape,
-                        height = 50.dp,
-                        modifier = Modifier.fillMaxWidth(),
+                        height = 52.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp),
                     ) {
                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))

@@ -168,34 +168,63 @@ fun ReceiptDetailScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = {
-                    Text(
-                        text = receipt.merchantName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = hero.foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = receipt.merchantName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = hero.foreground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${MoneyMath.formatRubles(receipt.totalMinor)}, платил $payerName",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = hero.foregroundMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    Box(modifier = Modifier.padding(start = 8.dp)) {
+                        HeroIconButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "Назад",
-                            tint = hero.foreground,
+                            onClick = onBack,
+                            variant = HeroButtonVariant.FLAT,
+                            size = 38.dp,
+                            shape = CircleShape,
                         )
                     }
                 },
                 actions = {
+                    Surface(
+                        shape = CircleShape,
+                        color = if (unassignedCount == 0) hero.successFlat else hero.content1,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            if (unassignedCount == 0) hero.success.copy(alpha = 0.35f) else hero.divider,
+                        ),
+                    ) {
+                        Text(
+                            text = if (unassignedCount == 0) "Готово" else "$doneCount/${receipt.items.size}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = if (unassignedCount == 0) hero.success else hero.foreground,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        )
+                    }
                     if (hasSavedPhoto) {
+                        Spacer(modifier = Modifier.width(6.dp))
                         HeroIconButton(
                             icon = Icons.Rounded.Image,
                             contentDescription = "Фото чека",
                             onClick = { photoBitmap = onLoadPhoto() },
                             size = 36.dp,
                             iconSize = 18.dp,
+                            shape = CircleShape,
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
                     }
                     Box(modifier = Modifier.padding(end = 6.dp)) {
                         IconButton(onClick = { showMoreMenu = true }) {
@@ -240,190 +269,128 @@ fun ReceiptDetailScreen(
                 ),
             )
 
-            LazyColumn(
-                contentPadding = PaddingValues(top = 8.dp, bottom = 124.dp, start = 16.dp, end = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
+            // Липкая полоса прогресса и мгновенного переключения участника (Вариант A)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(hero.background)
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Сводка чека HeroUI
-                item(key = "summary") {
-                    HeroCard(
-                        borderColor = hero.dividerStrong,
-                        contentPadding = PaddingValues(18.dp),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                LinearProgressIndicator(
+                    progress = { animatedProgress },
+                    color = if (unassignedCount == 0) hero.success else hero.primary,
+                    trackColor = hero.content2,
+                    strokeCap = StrokeCap.Round,
+                    gapSize = 0.dp,
+                    drawStopIndicator = {},
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape),
+                )
+
+                val perPerson = bd?.memberConsumedMinor.orEmpty()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    membersList.forEach { member ->
+                        val selected = member.memberId == activeMarkerId
+                        val personMinor = perPerson[member.memberId] ?: 0L
+                        val pillBg by animateColorAsState(
+                            targetValue = if (selected) hero.primary else hero.content1,
+                            animationSpec = tween(160),
+                            label = "markerPillBg",
+                        )
+                        val pillFg by animateColorAsState(
+                            targetValue = if (selected) hero.primaryForeground else hero.foreground,
+                            animationSpec = tween(160),
+                            label = "markerPillFg",
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = pillBg,
+                            border = if (selected) null else androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                activeMarkerId = member.memberId
+                            },
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier.padding(start = 5.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(
-                                        text = "Платил $payerName",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = hero.foregroundMuted,
-                                    )
-                                    FormattedMoneyText(
-                                        minor = receipt.totalMinor,
-                                        fontSize = 30.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = hero.foreground,
-                                    )
-                                }
-                                HeroChip(
-                                    text = if (unassignedCount == 0) "Готово" else "$doneCount из ${receipt.items.size}",
-                                    color = if (unassignedCount == 0) HeroColor.SUCCESS else HeroColor.WARNING,
-                                    variant = HeroChipVariant.DOT,
+                                MemberAvatar(
+                                    name = member.displayName,
+                                    colorHex = member.avatarColorHex,
+                                    size = 24.dp,
+                                    memberId = member.memberId,
                                 )
-                            }
-
-                            LinearProgressIndicator(
-                                progress = { animatedProgress },
-                                color = if (unassignedCount == 0) hero.success else hero.primary,
-                                trackColor = hero.content2,
-                                strokeCap = StrokeCap.Round,
-                                gapSize = 0.dp,
-                                drawStopIndicator = {},
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp),
-                            )
-
-                            val perPerson = bd?.memberConsumedMinor.orEmpty().filterValues { it > 0L }
-                            if (perPerson.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    perPerson.forEach { (uid, amt) ->
-                                        val m = state.members[uid]
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = hero.content2,
-                                            border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            ) {
-                                                Text(
-                                                    text = m?.displayName ?: "Уч.",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = hero.foregroundMuted,
-                                                )
-                                                Text(
-                                                    text = MoneyMath.formatRubles(amt),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = hero.foreground,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-
-                            if (habitPredictions.isNotEmpty()) {
-                                HeroButton(
-                                    onClick = onApplySmartHabits,
-                                    color = HeroColor.PRIMARY,
-                                    variant = HeroButtonVariant.FLAT,
-                                    height = 40.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Умно разметить по истории (${habitPredictions.size})", style = MaterialTheme.typography.labelLarge)
-                                }
-                            }
-
-                            if (unassignedCount > 0) {
-                                HeroButton(
-                                    onClick = onSplitUnassigned,
-                                    color = HeroColor.DEFAULT,
-                                    variant = HeroButtonVariant.FLAT,
-                                    height = 40.dp,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text("Разделить остаток ($unassignedCount) на всех", style = MaterialTheme.typography.labelLarge)
+                                Text(
+                                    text = member.displayName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = pillFg,
+                                    maxLines = 1,
+                                )
+                                if (personMinor > 0L) {
+                                    Text(
+                                        text = MoneyMath.formatRubles(personMinor),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.Medium,
+                                        color = pillFg.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
 
-                // Интерактивная лента круглых аватаров «Отмечать тапом за»
-                item(key = "marker_selector") {
-                    Column(
-                        modifier = Modifier.padding(top = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Отмечать тапом за",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = hero.foregroundMuted,
-                            )
-                            Text(
-                                text = activeMarker?.displayName ?: myDisplayName,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = hero.foreground,
-                            )
-                        }
-
+            LazyColumn(
+                contentPadding = PaddingValues(top = 6.dp, bottom = 124.dp, start = 16.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                // Компактные умные действия (только когда есть что разметить)
+                if (habitPredictions.isNotEmpty() || unassignedCount > 0) {
+                    item(key = "quick_actions") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            membersList.forEach { member ->
-                                val selected = member.memberId == activeMarkerId
-                                val itemAlpha by animateFloatAsState(
-                                    targetValue = if (selected) 1f else 0.55f,
-                                    animationSpec = tween(180),
-                                    label = "markerAlpha",
-                                )
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                                    modifier = Modifier
-                                        .graphicsLayer { alpha = itemAlpha }
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            activeMarkerId = member.memberId
-                                        }
-                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                            if (habitPredictions.isNotEmpty()) {
+                                HeroButton(
+                                    onClick = onApplySmartHabits,
+                                    color = HeroColor.PRIMARY,
+                                    variant = HeroButtonVariant.FLAT,
+                                    shape = CircleShape,
+                                    height = 36.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp),
                                 ) {
-                                    MemberAvatar(
-                                        name = member.displayName,
-                                        colorHex = member.avatarColorHex,
-                                        size = 44.dp,
-                                        memberId = member.memberId,
-                                        bordered = selected,
-                                        ringColor = hero.primary,
-                                        ringGapColor = hero.background,
-                                    )
-                                    Text(
-                                        text = if (member.memberId == myMemberId) "${member.displayName} (я)" else member.displayName,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (selected) hero.foreground else hero.foregroundMuted,
-                                        maxLines = 1,
-                                    )
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Умно разметить (${habitPredictions.size})", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (unassignedCount > 0) {
+                                HeroButton(
+                                    onClick = onSplitUnassigned,
+                                    color = HeroColor.DEFAULT,
+                                    variant = HeroButtonVariant.BORDERED,
+                                    shape = CircleShape,
+                                    height = 36.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                ) {
+                                    Text("Остаток ($unassignedCount) на всех", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
