@@ -143,38 +143,6 @@ object BalanceCalculator {
         )
     }
 
-    fun minimizeTransfers(balances: Map<String, Long>): List<TransferSuggestion> {
-        data class Entry(val memberId: String, var amount: Long)
-
-        val debtors = balances.entries
-            .filter { it.value < 0L }
-            .map { Entry(it.key, -it.value) }
-            .sortedWith(compareByDescending<Entry> { it.amount }.thenBy { it.memberId })
-
-        val creditors = balances.entries
-            .filter { it.value > 0L }
-            .map { Entry(it.key, it.value) }
-            .sortedWith(compareByDescending<Entry> { it.amount }.thenBy { it.memberId })
-
-        val result = mutableListOf<TransferSuggestion>()
-        var i = 0
-        var j = 0
-        while (i < debtors.size && j < creditors.size) {
-            val d = debtors[i]
-            val c = creditors[j]
-            val amount = minOf(d.amount, c.amount)
-            if (amount > 0L) {
-                result += TransferSuggestion(
-                    fromMemberId = d.memberId,
-                    toMemberId = c.memberId,
-                    amountMinor = amount,
-                )
-            }
-            d.amount -= amount
-            c.amount -= amount
-            if (d.amount == 0L) i++
-            if (c.amount == 0L) j++
-        }
-        return result
-    }
+    fun minimizeTransfers(balances: Map<String, Long>): List<TransferSuggestion> =
+        OptimalSettlementSolver.solve(balances)
 }

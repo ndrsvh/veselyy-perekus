@@ -1,5 +1,6 @@
 package com.razdeli.app.ui.screens
 
+import android.graphics.Bitmap
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -31,11 +32,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.WifiTethering
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -44,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -65,11 +75,13 @@ import androidx.compose.ui.unit.sp
 import com.razdeli.app.ui.components.ExpressiveWavyProgress
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
+import com.razdeli.app.ui.components.ReceiptPhotoViewerDialog
 import com.razdeli.app.ui.components.appleClickable
 import com.razdeli.app.ui.components.glassBorder
 import com.razdeli.app.ui.components.parseHexColor
 import com.razdeli.app.ui.theme.LocalRazdeliColors
 import com.razdeli.domain.balance.BalanceSummary
+import com.razdeli.domain.balance.HabitPredictor
 import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.SplitMode
 import com.razdeli.domain.money.MoneyMath
@@ -82,7 +94,13 @@ fun ReceiptDetailScreen(
     myDisplayName: String,
     groupState: GroupState?,
     balanceSummary: BalanceSummary?,
+    presentMemberIds: Set<String> = emptySet(),
+    hasSavedPhoto: Boolean = false,
+    onLoadPhoto: () -> Bitmap? = { null },
     onBack: () -> Unit,
+    onEditReceipt: () -> Unit = {},
+    onDeleteReceipt: () -> Unit = {},
+    onApplySmartHabits: () -> Unit = {},
     onToggleShareForMember: (itemId: String, memberId: String) -> Unit,
     onSplitSingleItemEvenly: (itemId: String) -> Unit,
     onAdjustShare: (itemId: String, memberId: String, delta: Int) -> Unit,
@@ -99,6 +117,13 @@ fun ReceiptDetailScreen(
     val unassignedCount = bd?.unassignedItemIds?.size ?: 0
     val doneCount = receipt.items.size - unassignedCount
     val progressRatio = if (receipt.items.isNotEmpty()) doneCount.toFloat() / receipt.items.size else 1f
+    val habitPredictions = remember(state, receipt, presentMemberIds) {
+        HabitPredictor.predictForReceipt(state, receipt, presentMemberIds)
+    }
+
+    var showMoreMenu by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
     // Кого отмечаем одним тапом по блюду: по умолчанию себя, но можно в 1 тап переключиться на любого друга!
     val membersList = remember(state.members) { state.members.values.toList() }
@@ -138,20 +163,55 @@ fun ReceiptDetailScreen(
                     }
                 },
                 actions = {
+                    if (hasSavedPhoto) {
+                        IconButton(onClick = { photoBitmap = onLoadPhoto() }) {
+                            Icon(Icons.Rounded.Image, contentDescription = "Фото чека")
+                        }
+                    }
                     FilledTonalButton(
                         onClick = onOpenSyncHost,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                        modifier = Modifier
-                            .padding(end = 8.dp)
-                            .height(38.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(36.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.WifiTethering,
                             contentDescription = null,
-                            modifier = Modifier.size(17.dp),
+                            modifier = Modifier.size(16.dp),
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Раздать", style = MaterialTheme.typography.labelLarge)
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Раздать", style = MaterialTheme.typography.labelMedium)
+                    }
+                    Box {
+                        IconButton(onClick = { showMoreMenu = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Ещё")
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Редактировать чек") },
+                                leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onEditReceipt()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Удалить чек", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.DeleteOutline,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showDeleteConfirm = true
+                                },
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -244,6 +304,21 @@ fun ReceiptDetailScreen(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        if (habitPredictions.isNotEmpty()) {
+                            FilledTonalButton(
+                                onClick = onApplySmartHabits,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Умно разметить по истории (${habitPredictions.size})",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
                             }
                         }
 
@@ -768,6 +843,38 @@ fun ReceiptDetailScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
         }
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Удалить чек?") },
+            text = { Text("Чек «${receipt.merchantName}» исчезнет у всех участников после синхронизации, а балансы пересчитаются.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteReceipt()
+                    },
+                ) {
+                    Text("Удалить", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Отмена")
+                }
+            },
+        )
+    }
+
+    val bmp = photoBitmap
+    if (bmp != null) {
+        ReceiptPhotoViewerDialog(
+            bitmap = bmp,
+            title = receipt.merchantName,
+            onDismiss = { photoBitmap = null },
+        )
     }
 }
 

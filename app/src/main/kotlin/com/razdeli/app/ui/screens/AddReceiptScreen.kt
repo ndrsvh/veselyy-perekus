@@ -1,5 +1,6 @@
 package com.razdeli.app.ui.screens
 
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material3.Button
@@ -73,9 +75,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.ocr.LocalModelStatus
 import com.razdeli.app.ocr.LocalModelUiState
+import com.razdeli.app.ocr.NormalizedCropRect
 import com.razdeli.app.ocr.ReceiptScanCoordinator
 import com.razdeli.app.ui.components.AppleSegmentedControl
 import com.razdeli.app.ui.components.FormattedMoneyText
+import com.razdeli.app.ui.components.ReceiptRegionCropDialog
 import com.razdeli.app.ui.components.appleClickable
 import com.razdeli.app.ui.components.glassBorder
 import com.razdeli.app.ui.components.parseHexColor
@@ -86,6 +90,8 @@ import com.razdeli.domain.crdt.ReceiptAdjustmentData
 import com.razdeli.domain.crdt.ReceiptItemData
 import com.razdeli.domain.crdt.SplitMode
 import com.razdeli.domain.money.MoneyMath
+import com.razdeli.domain.ocr.ReceiptReconciler
+import com.razdeli.domain.ocr.ReconciliationSuggestion
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -103,6 +109,7 @@ fun AddReceiptScreen(
     coordinator: ReceiptScanCoordinator,
     localModelState: LocalModelUiState,
     startManual: Boolean = false,
+    editReceiptId: String? = null,
     initialImageUri: Uri? = null,
     onConsumeInitialImage: () -> Unit = {},
     onOpenAiSheet: () -> Unit = {},
@@ -112,6 +119,8 @@ fun AddReceiptScreen(
         merchantName: String,
         items: List<ReceiptItemData>,
         adjustments: List<ReceiptAdjustmentData>,
+        editingReceiptId: String?,
+        sourcePhotoUri: Uri?,
     ) -> Unit,
 ) {
     val colors = LocalRazdeliColors.current
@@ -119,21 +128,9 @@ fun AddReceiptScreen(
 
     val state = groupState ?: return
     val members = state.members.values.toList()
-
-    var scanTab by remember(startManual) { mutableStateOf(!startManual) }
-    var scanning by remember { mutableStateOf(false) }
-    var scanProgressText by remember { mutableStateOf("Ищем QR-код ФНС и разбираем позиции прямо на устройстве") }
-    var scanStatusNote by remember { mutableStateOf<String?>(null) }
-    var usedLocalVlm by remember { mutableStateOf(false) }
-    var lastScannedUri by remember { mutableStateOf<Uri?>(null) }
-    var expectedTotalMinor by remember { mutableStateOf<Long?>(null) }
-
-    var merchant by remember { mutableStateOf("") }
-    var paidBy by remember { mutableStateOf(myMemberId ?: members.firstOrNull()?.memberId.orEmpty()) }
-    val lines = remember { mutableStateListOf(DraftLine(), DraftLine()) }
-    var adjTitle by remember { mutableStateOf("") }
-    var adjRublesText by remember { mutableStateOf("") }
-    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+    val editingReceipt = remember(editReceiptId, state.receipts) {
+        editReceiptId?.let { state.receipts[it] }
+    }
 
     fun minorToEditText(minor: Long): String {
         val rub = minor / 100L
@@ -141,13 +138,45 @@ fun AddReceiptScreen(
         return if (kop == 0L) rub.toString() else "$rub.${kop.toString().padStart(2, '0')}"
     }
 
+    var scanTab by remember(startManual, editReceiptId) { mutableStateOf(!startManual && editingReceipt == null) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanProgressText by remember { mutableStateOf("Ищем QR-код ФНС и разбираем позиции прямо на устройстве") }
+    var scanStatusNote by remember { mutableStateOf<String?>(null) }
+    var usedLocalVlm by remember { mutableStateOf(false) }
+    var lastScannedUri by remember { mutableStateOf<Uri?>(null) }
+    var cropRect by remember { mutableStateOf(NormalizedCropRect()) }
+    var cropDialogBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var expectedTotalMinor by remember { mutableStateOf<Long?>(null) }
+
+    var merchant by remember(editReceiptId) { mutableStateOf(editingReceipt?.merchantName.orEmpty()) }
+    var paidBy by remember(editReceiptId) {
+        mutableStateOf(editingReceipt?.paidByMemberId ?: myMemberId ?: members.firstOrNull()?.memberId.orEmpty())
+    }
+    val lines = remember(editReceiptId) {
+        mutableStateListOf<DraftLine>().apply {
+            if (editingReceipt != null && editingReceipt.items.isNotEmpty()) {
+                editingReceipt.items.forEach { item ->
+                    add(DraftLine(id = item.itemId, name = item.name, rublesText = minorToEditText(item.totalMinor)))
+                }
+            } else {
+                add(DraftLine())
+                add(DraftLine())
+            }
+        }
+    }
+    var adjTitle by remember(editReceiptId) { mutableStateOf(editingReceipt?.adjustments?.firstOrNull()?.title.orEmpty()) }
+    var adjRublesText by remember(editReceiptId) {
+        mutableStateOf(editingReceipt?.adjustments?.firstOrNull()?.amountMinor?.let(::minorToEditText).orEmpty())
+    }
+    var pendingCaptureUri by remember { mutableStateOf<Uri?>(null) }
+
     fun parseRublesToMinor(text: String): Long {
         val norm = text.trim().replace(',', '.')
         val value = norm.toDoubleOrNull() ?: return 0L
         return kotlin.math.round(value * 100.0).toLong()
     }
 
-    fun processImageUri(uri: Uri) {
+    fun processImageUri(uri: Uri, manualCrop: NormalizedCropRect? = null) {
         scope.launch {
             lastScannedUri = uri
             scanTab = true
@@ -156,6 +185,7 @@ fun AddReceiptScreen(
             val outcome = coordinator.scanImageUri(
                 uri = uri,
                 preferVlm = true,
+                cropRect = manualCrop,
                 onProgress = { msg -> scanProgressText = msg },
             )
             scanning = false
@@ -177,6 +207,15 @@ fun AddReceiptScreen(
                 adjRublesText = minorToEditText(firstAdj.amountMinor)
             }
             scanTab = false
+        }
+    }
+
+    fun openRegionCropper(uri: Uri) {
+        scope.launch {
+            val bmp = coordinator.loadPreviewBitmap(uri, maxDimension = 1400)
+            if (bmp != null) {
+                cropDialogBitmap = bmp
+            }
         }
     }
 
@@ -226,7 +265,7 @@ fun AddReceiptScreen(
         TopAppBar(
             title = {
                 Text(
-                    text = "Новый чек",
+                    text = if (editingReceipt != null) "Редактировать чек" else "Новый чек",
                     style = MaterialTheme.typography.titleLarge,
                 )
             },
@@ -403,41 +442,70 @@ fun AddReceiptScreen(
                 if (expectedTotalMinor != null) {
                     item {
                         val isMatch = discrepancy == 0L
-                        Row(
+                        val smartSuggestion = remember(lines.toList(), adjRublesText, expectedTotalMinor) {
+                            if (isMatch) null else {
+                                val draftItems = lines.mapNotNull { l ->
+                                    val minor = parseRublesToMinor(l.rublesText)
+                                    if (l.name.isNotBlank() && minor > 0L) {
+                                        ReceiptItemData(l.id, l.name, 1000, minor)
+                                    } else null
+                                }
+                                val draftAdjs = if (adjMinor != 0L) {
+                                    listOf(ReceiptAdjustmentData("a", AdjustmentKind.DELIVERY, adjTitle, adjMinor))
+                                } else emptyList()
+                                ReceiptReconciler.diagnose(draftItems, draftAdjs, expectedTotalMinor)
+                            }
+                        }
+
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(20.dp))
                                 .background(if (isMatch) colors.posSoft else colors.warnSoft)
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = if (isMatch) {
-                                    "Сошлось до копейки: ${MoneyMath.formatRubles(totalMinor)}"
-                                } else {
-                                    "Расхождение с чеком: ${MoneyMath.formatRubles(discrepancy ?: 0L, withSign = true)}"
-                                },
-                                color = if (isMatch) colors.pos else colors.warn,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (isMatch) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.pos, modifier = Modifier.size(18.dp))
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(colors.surface1)
-                                        .appleClickable(haptic = true) {
-                                            val target = expectedTotalMinor ?: return@appleClickable
-                                            adjRublesText = minorToEditText(target - itemsMinor)
-                                            if (adjTitle.isBlank()) adjTitle = "Сбор / доставка"
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (isMatch) {
+                                        "Сошлось до копейки: ${MoneyMath.formatRubles(totalMinor)}"
+                                    } else {
+                                        "Расхождение с чеком: ${MoneyMath.formatRubles(discrepancy ?: 0L, withSign = true)}"
+                                    },
+                                    color = if (isMatch) colors.pos else colors.warn,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isMatch) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = colors.pos, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            if (!isMatch && smartSuggestion != null) {
+                                FilledTonalButton(
+                                    onClick = {
+                                        when (smartSuggestion) {
+                                            is ReconciliationSuggestion.FixItemPrice -> {
+                                                val idx = lines.indexOfFirst { it.id == smartSuggestion.itemId }
+                                                if (idx >= 0) {
+                                                    lines[idx] = lines[idx].copy(rublesText = minorToEditText(smartSuggestion.newTotalMinor))
+                                                }
+                                            }
+                                            is ReconciliationSuggestion.ApplyAdjustment -> {
+                                                adjTitle = smartSuggestion.title
+                                                adjRublesText = minorToEditText(smartSuggestion.amountMinor)
+                                            }
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                 ) {
-                                    Text("В сбор", color = colors.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(smartSuggestion.label, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -457,6 +525,17 @@ fun AddReceiptScreen(
                     ) {
                         if (scanStatusNote != null) {
                             Text(scanStatusNote!!, color = colors.text2, fontSize = 12.5.sp)
+                        }
+                        if (lastScannedUri != null) {
+                            FilledTonalButton(
+                                onClick = { lastScannedUri?.let(::openRegionCropper) },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Выделить область позиций на фото", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                         if (!usedLocalVlm && lastScannedUri != null) {
                             Row(
@@ -664,7 +743,7 @@ fun AddReceiptScreen(
                             } else {
                                 emptyList()
                             }
-                            onSave(paidBy, merchant, cleanItems, adjustments)
+                                onSave(paidBy, merchant, cleanItems, adjustments, editingReceipt?.receiptId, lastScannedUri)
                         },
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier
@@ -672,7 +751,7 @@ fun AddReceiptScreen(
                             .height(54.dp),
                     ) {
                         Text(
-                            text = "Сохранить и раздать рядом",
+                            text = if (editingReceipt != null) "Сохранить изменения" else "Сохранить и раздать рядом",
                             style = MaterialTheme.typography.titleSmall,
                         )
                     }
@@ -680,5 +759,19 @@ fun AddReceiptScreen(
                 }
             }
         }
+    }
+
+    val cropBmp = cropDialogBitmap
+    if (cropBmp != null) {
+        ReceiptRegionCropDialog(
+            bitmap = cropBmp,
+            initialRect = cropRect,
+            onDismiss = { cropDialogBitmap = null },
+            onConfirmCrop = { chosen ->
+                cropRect = chosen
+                cropDialogBitmap = null
+                lastScannedUri?.let { uri -> processImageUri(uri, manualCrop = chosen) }
+            },
+        )
     }
 }

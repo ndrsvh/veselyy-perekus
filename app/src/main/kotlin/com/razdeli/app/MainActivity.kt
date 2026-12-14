@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.razdeli.app.data.RazdeliDatabaseHelper
 import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.data.ReceiptPhotoStore
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
 import com.razdeli.app.sync.NearbyRoomManager
@@ -65,8 +66,9 @@ class MainActivity : ComponentActivity() {
     private val nearbyManager by lazy { NearbyRoomManager(applicationContext, repository) }
     private val modelManager by lazy { LocalModelManager(applicationContext) }
     private val vlmEngine by lazy { LocalVlmReceiptEngine(applicationContext) }
+    private val photoStore by lazy { ReceiptPhotoStore(applicationContext) }
     private val viewModel: RazdeliAppViewModel by viewModels {
-        RazdeliAppViewModel.Factory(repository, nearbyManager, modelManager, vlmEngine)
+        RazdeliAppViewModel.Factory(repository, nearbyManager, modelManager, vlmEngine, photoStore)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -261,7 +263,18 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     myDisplayName = profile?.displayName ?: "вы",
                     groupState = groupState,
                     balanceSummary = balanceSummary,
+                    presentMemberIds = presentIds,
+                    hasSavedPhoto = viewModel.photoStore.hasPhoto(current.receiptId),
+                    onLoadPhoto = { viewModel.photoStore.loadBitmap(current.receiptId) },
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                    onEditReceipt = {
+                        viewModel.navigateTo(
+                            AppScreen.AddReceipt(startManual = true, editReceiptId = current.receiptId),
+                            back = false,
+                        )
+                    },
+                    onDeleteReceipt = { viewModel.deleteReceipt(current.receiptId) },
+                    onApplySmartHabits = { viewModel.applySmartHabits(current.receiptId) },
                     onToggleShareForMember = { itemId, memberId ->
                         viewModel.toggleShareForMember(current.receiptId, itemId, memberId)
                     },
@@ -283,11 +296,20 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     coordinator = scanCoordinator,
                     localModelState = localModelState,
                     startManual = current.startManual,
+                    editReceiptId = current.editReceiptId,
                     initialImageUri = pendingReceiptImageUri,
                     onConsumeInitialImage = viewModel::consumePendingReceiptImage,
                     onOpenAiSheet = viewModel::openAiSheet,
-                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
-                    onSave = viewModel::saveReceipt,
+                    onBack = {
+                        if (current.editReceiptId != null) {
+                            viewModel.navigateTo(AppScreen.ReceiptDetail(current.editReceiptId), back = true)
+                        } else {
+                            viewModel.navigateTo(AppScreen.Home, back = true)
+                        }
+                    },
+                    onSave = { paidBy, merchant, items, adjustments, editId, photoUri ->
+                        viewModel.saveReceipt(paidBy, merchant, items, adjustments, editId, photoUri)
+                    },
                 )
 
                 AppScreen.Settle -> SettleScreen(
@@ -295,6 +317,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     balanceSummary = balanceSummary,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
                     onRecordTransfer = viewModel::recordSettlement,
+                    onCopyToast = viewModel::showToast,
                 )
             }
         }

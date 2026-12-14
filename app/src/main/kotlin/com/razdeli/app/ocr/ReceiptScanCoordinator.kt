@@ -11,6 +11,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import com.razdeli.app.data.ReceiptPhotoStore
 import com.razdeli.domain.ocr.FnsQrData
 import com.razdeli.domain.ocr.FnsQrParser
 import com.razdeli.domain.ocr.HeuristicReceiptParser
@@ -21,12 +22,26 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.resume
 import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Нормализованная область интереса (0f..1f) на фото чека для ручного выделения списка позиций.
+ */
+data class NormalizedCropRect(
+    val left: Float = 0.06f,
+    val top: Float = 0.25f,
+    val right: Float = 0.94f,
+    val bottom: Float = 0.78f,
+) {
+    fun isFullImage(): Boolean = left <= 0.01f && top <= 0.01f && right >= 0.99f && bottom >= 0.99f
+}
 
 data class ReceiptScanOutcome(
     val parsed: ParsedReceipt,
     val qrFound: Boolean,
     val ocrModelsInstalled: Boolean,
     val usedLocalVlm: Boolean,
+    val usedManualCrop: Boolean,
     val statusNote: String,
 )
 
@@ -57,53 +72,70 @@ class ReceiptScanCoordinator(
         return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
     }
 
+    suspend fun loadPreviewBitmap(uri: Uri, maxDimension: Int = 1400): Bitmap? = withContext(Dispatchers.IO) {
+        ReceiptPhotoStore.decodeOrientedBitmap(context, uri, maxDimension)
+    }
+
     suspend fun scanImageUri(
         uri: Uri,
         preferVlm: Boolean = true,
+        cropRect: NormalizedCropRect? = null,
         onProgress: (String) -> Unit = {},
     ): ReceiptScanOutcome = withContext(Dispatchers.Default) {
         onProgress("Открываю фото чека…")
-        val bitmap = decodeScaledBitmap(uri, maxDimension = 1800)
+        val fullBitmap = ReceiptPhotoStore.decodeOrientedBitmap(context, uri, maxDimension = 1800)
             ?: return@withContext ReceiptScanOutcome(
                 parsed = HeuristicReceiptParser.parse(emptyList(), null),
                 qrFound = false,
                 ocrModelsInstalled = ocrEngine.hasModels(),
                 usedLocalVlm = false,
+                usedManualCrop = false,
                 statusNote = "Не удалось открыть изображение",
             )
 
+        var croppedBitmap: Bitmap? = null
         try {
+            // QR ФНС ВСЕГДА ищем на полном фото — даже если пользователь выделил только блок позиций!
             onProgress("Ищу QR-код ФНС…")
-            val qrData = scanFnsQr(bitmap)
+            val qrData = scanFnsQr(fullBitmap)
 
-            onProgress("Считываю текст с чека…")
-            val ocrRes = ocrEngine.recognize(bitmap)
+            val hasCrop = cropRect != null && !cropRect.isFullImage()
+            val workBitmap = if (hasCrop) {
+                cropNormalized(fullBitmap, cropRect).also { croppedBitmap = it }
+            } else {
+                fullBitmap
+            }
+
+            onProgress(if (hasCrop) "Считываю выделенную область…" else "Считываю текст с чека…")
+            val ocrRes = ocrEngine.recognize(workBitmap)
             val heuristicParsed = when (ocrRes) {
                 is OcrRunResult.Success -> HeuristicReceiptParser.parse(ocrRes.boxes, qrData)
                 else -> HeuristicReceiptParser.parse(emptyList(), qrData)
             }
             val rawLines = heuristicParsed.rawLines
 
-            // Если установлена и включена локальная VLM (Gemma 4 E2B) — разбираем фото нейросетью на устройстве
+            // Если установлена и включена локальная VLM (Gemma 4 E2B) — разбираем область нейросетью на устройстве
             val vlmState = modelManager?.state?.value
             val modelPath = vlmState?.installedFilePath
             if (preferVlm && vlmEngine != null && vlmState != null && vlmState.isReadyAndEnabled && !modelPath.isNullOrBlank()) {
-                when (val vlmRes = vlmEngine.parseReceipt(modelPath, bitmap, qrData, rawLines, onProgress)) {
+                when (val vlmRes = vlmEngine.parseReceipt(modelPath, workBitmap, qrData, rawLines, onProgress)) {
                     is VlmRunResult.Success -> {
                         val sec = String.format(java.util.Locale.US, "%.1f", vlmRes.elapsedMs / 1000.0)
+                        val scopePrefix = if (hasCrop) "Область: " else ""
                         val note = when {
                             qrData != null && vlmRes.parsed.discrepancyMinor == 0L ->
-                                "${vlmState.modelName} (${vlmRes.backendLabel}, ${sec} с) и QR ФНС сошлись до копейки"
+                                "$scopePrefix${vlmState.modelName} (${vlmRes.backendLabel}, ${sec} с) и QR ФНС сошлись до копейки"
                             qrData != null ->
-                                "${vlmState.modelName} (${vlmRes.backendLabel}, ${sec} с) разобрала чек, проверьте расхождение с QR"
+                                "$scopePrefix${vlmState.modelName} (${vlmRes.backendLabel}, ${sec} с) разобрала чек, проверьте расхождение с QR"
                             else ->
-                                "Разобрано локально через ${vlmState.modelName} (${vlmRes.backendLabel}, ${sec} с)"
+                                "${scopePrefix}Разобрано локально через ${vlmState.modelName} (${vlmRes.backendLabel}, ${sec} с)"
                         }
                         return@withContext ReceiptScanOutcome(
                             parsed = vlmRes.parsed,
                             qrFound = qrData != null,
                             ocrModelsInstalled = ocrRes is OcrRunResult.Success,
                             usedLocalVlm = true,
+                            usedManualCrop = hasCrop,
                             statusNote = note,
                         )
                     }
@@ -115,6 +147,7 @@ class ReceiptScanCoordinator(
                             qrFound = qrData != null,
                             ocrModelsInstalled = ocrRes is OcrRunResult.Success,
                             usedLocalVlm = false,
+                            usedManualCrop = hasCrop,
                             statusNote = fallbackNote,
                         )
                     }
@@ -123,20 +156,22 @@ class ReceiptScanCoordinator(
 
             when (ocrRes) {
                 is OcrRunResult.Success -> {
+                    val cropTag = if (hasCrop) "По выделенной области: " else ""
                     val note = when {
                         qrData != null && heuristicParsed.discrepancyMinor == 0L ->
-                            "Быстрый OCR и QR ФНС сошлись до копейки"
+                            "${cropTag}OCR и QR ФНС сошлись до копейки"
                         qrData != null ->
-                            "QR ФНС найден, проверьте строки (для чистых названий загрузите Gemma 4)"
+                            "${cropTag}QR ФНС найден, проверьте строки (для чистых названий загрузите Gemma 4)"
                         heuristicParsed.items.isNotEmpty() ->
-                            "Распознано быстрым OCR (для лучшего качества загрузите Gemma 4)"
-                        else -> "Текст не распознан, введите позиции вручную"
+                            "${cropTag}Распознано быстрым OCR (для лучшего качества загрузите Gemma 4)"
+                        else -> "Текст не распознан, выделите область точнее или введите позиции вручную"
                     }
                     ReceiptScanOutcome(
                         parsed = heuristicParsed,
                         qrFound = qrData != null,
                         ocrModelsInstalled = true,
                         usedLocalVlm = false,
+                        usedManualCrop = hasCrop,
                         statusNote = note,
                     )
                 }
@@ -152,6 +187,7 @@ class ReceiptScanCoordinator(
                         qrFound = qrData != null,
                         ocrModelsInstalled = false,
                         usedLocalVlm = false,
+                        usedManualCrop = hasCrop,
                         statusNote = note,
                     )
                 }
@@ -162,13 +198,23 @@ class ReceiptScanCoordinator(
                         qrFound = qrData != null,
                         ocrModelsInstalled = ocrEngine.hasModels(),
                         usedLocalVlm = false,
+                        usedManualCrop = hasCrop,
                         statusNote = if (qrData != null) "QR ФНС считан, но OCR вернул ошибку: ${ocrRes.message}" else ocrRes.message,
                     )
                 }
             }
         } finally {
-            bitmap.recycle()
+            croppedBitmap?.let { if (it !== fullBitmap) it.recycle() }
+            fullBitmap.recycle()
         }
+    }
+
+    private fun cropNormalized(src: Bitmap, rect: NormalizedCropRect): Bitmap {
+        val x = (rect.left.coerceIn(0f, 0.95f) * src.width).roundToInt().coerceIn(0, src.width - 1)
+        val y = (rect.top.coerceIn(0f, 0.95f) * src.height).roundToInt().coerceIn(0, src.height - 1)
+        val right = (rect.right.coerceIn(rect.left + 0.05f, 1f) * src.width).roundToInt().coerceIn(x + 1, src.width)
+        val bottom = (rect.bottom.coerceIn(rect.top + 0.05f, 1f) * src.height).roundToInt().coerceIn(y + 1, src.height)
+        return Bitmap.createBitmap(src, x, y, (right - x).coerceAtLeast(1), (bottom - y).coerceAtLeast(1))
     }
 
     private suspend fun scanFnsQr(bitmap: Bitmap): FnsQrData? = suspendCancellableCoroutine { cont ->

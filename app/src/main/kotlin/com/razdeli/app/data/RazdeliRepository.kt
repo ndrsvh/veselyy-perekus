@@ -2,6 +2,7 @@ package com.razdeli.app.data
 
 import com.razdeli.domain.balance.BalanceCalculator
 import com.razdeli.domain.balance.BalanceSummary
+import com.razdeli.domain.balance.HabitPredictor
 import com.razdeli.domain.crdt.AdjustmentKind
 import com.razdeli.domain.crdt.EventPayload
 import com.razdeli.domain.crdt.GroupEvent
@@ -223,6 +224,69 @@ class RazdeliRepository(
         )
         appendEventsInternal(groupId, listOf(ev), notifySync = true)
         return receiptId
+    }
+
+    fun updateReceipt(
+        groupId: String,
+        receiptId: String,
+        paidByMemberId: String,
+        merchantName: String,
+        items: List<ReceiptItemData>,
+        adjustments: List<ReceiptAdjustmentData>,
+    ) {
+        val me = _profile.value ?: return
+        val existing = _activeGroupState.value?.receipts?.get(receiptId)
+        val ev = buildSignedEvent(
+            groupId,
+            me,
+            EventPayload.ReceiptUpserted(
+                receiptId = receiptId,
+                paidByMemberId = paidByMemberId,
+                merchantName = merchantName.trim().ifEmpty { "Чек" },
+                purchasedAtMs = existing?.purchasedAtMs ?: System.currentTimeMillis(),
+                items = items,
+                adjustments = adjustments,
+            ),
+        )
+        appendEventsInternal(groupId, listOf(ev), notifySync = true)
+    }
+
+    fun deleteReceipt(groupId: String, receiptId: String) {
+        val me = _profile.value ?: return
+        val ev = buildSignedEvent(groupId, me, EventPayload.ReceiptDeleted(receiptId = receiptId))
+        appendEventsInternal(groupId, listOf(ev), notifySync = true)
+    }
+
+    fun renameGroup(groupId: String, newName: String) {
+        val me = _profile.value ?: return
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val currency = _activeGroupState.value?.currency ?: "RUB"
+        val ev = buildSignedEvent(groupId, me, EventPayload.GroupCreated(name = clean, currency = currency))
+        appendEventsInternal(groupId, listOf(ev), notifySync = true)
+    }
+
+    fun applyHabitPredictions(groupId: String, receiptId: String): Int {
+        val me = _profile.value ?: return 0
+        val state = _activeGroupState.value ?: return 0
+        val receipt = state.receipts[receiptId] ?: return 0
+        val predictions = HabitPredictor.predictForReceipt(state, receipt, _presentMemberIds.value)
+        if (predictions.isEmpty()) return 0
+
+        val newEvents = mutableListOf<GroupEvent>()
+        for (pred in predictions) {
+            for (memberId in pred.suggestedMemberIds) {
+                newEvents += buildSignedEvent(
+                    groupId,
+                    me,
+                    EventPayload.ItemShareSet(receiptId, pred.itemId, memberId, 1),
+                )
+            }
+        }
+        if (newEvents.isNotEmpty()) {
+            appendEventsInternal(groupId, newEvents, notifySync = true)
+        }
+        return predictions.size
     }
 
     fun toggleItemShare(groupId: String, receiptId: String, itemId: String, memberId: String) {

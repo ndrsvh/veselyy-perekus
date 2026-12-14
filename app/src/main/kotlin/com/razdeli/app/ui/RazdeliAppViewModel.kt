@@ -3,9 +3,11 @@ package com.razdeli.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import android.net.Uri
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.data.ReceiptPhotoStore
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelUiState
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
@@ -27,7 +29,7 @@ sealed interface AppScreen {
     data object Onboarding : AppScreen
     data object Home : AppScreen
     data class ReceiptDetail(val receiptId: String) : AppScreen
-    data class AddReceipt(val startManual: Boolean = false) : AppScreen
+    data class AddReceipt(val startManual: Boolean = false, val editReceiptId: String? = null) : AppScreen
     data object Settle : AppScreen
 }
 
@@ -44,6 +46,7 @@ class RazdeliAppViewModel(
     val nearby: NearbyRoomManager,
     val modelManager: LocalModelManager,
     val vlmEngine: LocalVlmReceiptEngine,
+    val photoStore: ReceiptPhotoStore,
 ) : ViewModel() {
 
     val profile: StateFlow<LocalProfile?> = repository.profile
@@ -195,12 +198,46 @@ class RazdeliAppViewModel(
         merchantName: String,
         items: List<ReceiptItemData>,
         adjustments: List<ReceiptAdjustmentData>,
+        editingReceiptId: String? = null,
+        sourcePhotoUri: Uri? = null,
     ) {
         val gid = activeGroupState.value?.groupId ?: return
-        val receiptId = repository.addReceipt(gid, paidByMemberId, merchantName, items, adjustments)
-        navigateTo(AppScreen.ReceiptDetail(receiptId), back = false)
-        openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST)
-        showToast("Чек сохранён, можно раздать рядом")
+        if (editingReceiptId != null) {
+            repository.updateReceipt(gid, editingReceiptId, paidByMemberId, merchantName, items, adjustments)
+            if (sourcePhotoUri != null) {
+                photoStore.saveFromUri(editingReceiptId, sourcePhotoUri)
+            }
+            navigateTo(AppScreen.ReceiptDetail(editingReceiptId), back = true)
+            showToast("Чек обновлён")
+        } else {
+            val receiptId = repository.addReceipt(gid, paidByMemberId, merchantName, items, adjustments)
+            if (sourcePhotoUri != null) {
+                photoStore.saveFromUri(receiptId, sourcePhotoUri)
+            }
+            navigateTo(AppScreen.ReceiptDetail(receiptId), back = false)
+            openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST)
+            showToast("Чек сохранён, можно раздать рядом")
+        }
+    }
+
+    fun deleteReceipt(receiptId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.deleteReceipt(gid, receiptId)
+        photoStore.deletePhoto(receiptId)
+        navigateTo(AppScreen.Home, back = true)
+        showToast("Чек удалён")
+    }
+
+    fun renameActiveGroup(newName: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.renameGroup(gid, newName)
+        showToast("Компания переименована")
+    }
+
+    fun applySmartHabits(receiptId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        val count = repository.applyHabitPredictions(gid, receiptId)
+        showToast(if (count > 0) "Умно разметили $count поз. по истории" else "Пока нет уверенных совпадений")
     }
 
     fun toggleMyShare(receiptId: String, itemId: String) {
@@ -296,9 +333,10 @@ class RazdeliAppViewModel(
         private val nearby: NearbyRoomManager,
         private val modelManager: LocalModelManager,
         private val vlmEngine: LocalVlmReceiptEngine,
+        private val photoStore: ReceiptPhotoStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            RazdeliAppViewModel(repository, nearby, modelManager, vlmEngine) as T
+            RazdeliAppViewModel(repository, nearby, modelManager, vlmEngine, photoStore) as T
     }
 }
