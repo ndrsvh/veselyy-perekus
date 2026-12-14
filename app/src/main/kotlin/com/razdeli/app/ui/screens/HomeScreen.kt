@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +54,7 @@ import androidx.compose.material3.HorizontalFloatingToolbar
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +64,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -344,57 +347,73 @@ fun HomeScreen(
                     )
             )
 
-            // Официальный Google Material 3 Expressive HorizontalFloatingToolbar + ExtendedFAB
-            Row(
+            // Единая цельная плавающая панель Google Material 3 Expressive (одинаковая форма, высота и ритм)
+            Surface(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                shape = CircleShape,
+                color = scheme.surfaceContainerHigh,
+                tonalElevation = 4.dp,
+                shadowElevation = 8.dp,
             ) {
-                HorizontalFloatingToolbar(
-                    expanded = true,
-                    colors = FloatingToolbarDefaults.vibrantFloatingToolbarColors(),
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onQuickPickGallery) {
+                    IconButton(
+                        onClick = onQuickPickGallery,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.PhotoLibrary,
                             contentDescription = "Скриншот из галереи",
+                            tint = scheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = onOpenManualReceipt) {
+                    IconButton(
+                        onClick = onOpenManualReceipt,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.EditNote,
                             contentDescription = "Ввести вручную",
+                            tint = scheme.onSurfaceVariant,
                         )
                     }
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier.size(48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Settings,
                             contentDescription = "Настройки",
+                            tint = scheme.onSurfaceVariant,
                         )
                     }
-                }
 
-                ExtendedFloatingActionButton(
-                    onClick = onQuickScanCamera,
-                    containerColor = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                    shape = RoundedCornerShape(20.dp),
-                    icon = {
+                    Spacer(modifier = Modifier.width(4.dp))
+
+                    Button(
+                        onClick = onQuickScanCamera,
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 0.dp),
+                        modifier = Modifier.height(48.dp),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.PhotoCamera,
                             contentDescription = null,
+                            modifier = Modifier.size(20.dp),
                         )
-                    },
-                    text = {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Снять чек",
                             style = MaterialTheme.typography.labelLarge,
                         )
-                    },
-                )
+                    }
+                }
             }
         }
     }
@@ -697,6 +716,7 @@ fun HomeScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun TurnHeroCard(
     suggestedMember: MemberState,
@@ -706,128 +726,189 @@ private fun TurnHeroCard(
     onTogglePresence: (String) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val colors = LocalRazdeliColors.current
+    val burstShape = MaterialShapes.SoftBurst.toShape()
+    val cloverShape = MaterialShapes.Clover4Leaf.toShape()
+    val haloShape = MaterialShapes.Cookie9Sided.toShape()
+    val balanceColor = when {
+        suggestedBalance < 0L -> colors.neg
+        suggestedBalance > 0L -> colors.pos
+        else -> scheme.onSurface
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(32.dp),
+        shape = RoundedCornerShape(34.dp),
         color = scheme.primaryContainer,
         contentColor = scheme.onPrimaryContainer,
     ) {
-        Column(
-            modifier = Modifier.padding(22.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Payments,
-                    contentDescription = null,
-                    tint = scheme.onPrimaryContainer.copy(alpha = 0.82f),
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = "Сегодня очередь платить",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.85f),
-                )
-            }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Органические геометрические акценты Google Material 3 Expressive на фоне карточки
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 34.dp, y = (-30).dp)
+                    .size(164.dp)
+                    .clip(burstShape)
+                    .background(scheme.primary.copy(alpha = 0.12f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(x = (-24).dp, y = 26.dp)
+                    .size(110.dp)
+                    .clip(cloverShape)
+                    .background(scheme.tertiary.copy(alpha = 0.11f))
+            )
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                // Верхняя полоса бейджей
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.weight(1f),
                 ) {
-                    MemberAvatar(
-                        name = suggestedMember.displayName,
-                        colorHex = suggestedMember.avatarColorHex,
-                        size = 56.dp,
-                        memberId = suggestedMember.memberId,
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.surface.copy(alpha = 0.62f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Payments,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Очередь платить",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.onSurface,
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "За столом ${presentMemberIds.size} из ${members.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
                     )
-                    Column {
-                        Text(
-                            text = suggestedMember.displayName,
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = scheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = if (suggestedBalance < 0L) "Наибольший минус" else "Все в расчёте",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
-                            maxLines = 1,
+                }
+
+                // Центральный блок: крупная аватарка в мягком ореоле + имя + контрастная пилюля суммы
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(haloShape)
+                                .background(scheme.surface.copy(alpha = 0.45f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            MemberAvatar(
+                                name = suggestedMember.displayName,
+                                colorHex = suggestedMember.avatarColorHex,
+                                size = 62.dp,
+                                memberId = suggestedMember.memberId,
+                            )
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = suggestedMember.displayName,
+                                style = MaterialTheme.typography.displaySmall,
+                                color = scheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (suggestedBalance < 0L) "Наибольший минус" else "Все в расчёте",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = scheme.onPrimaryContainer.copy(alpha = 0.78f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = scheme.surface.copy(alpha = 0.88f),
+                    ) {
+                        FormattedMoneyText(
+                            minor = suggestedBalance,
+                            withSign = true,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = balanceColor,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         )
                     }
                 }
 
-                FormattedMoneyText(
-                    minor = suggestedBalance,
-                    withSign = true,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onPrimaryContainer,
-                )
-            }
-
-            HorizontalDivider(
-                thickness = 1.dp,
-                color = scheme.onPrimaryContainer.copy(alpha = 0.14f),
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "За столом",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = scheme.onPrimaryContainer.copy(alpha = 0.72f),
-                    modifier = Modifier.padding(end = 2.dp),
-                )
-                members.forEach { member ->
-                    val on = member.memberId in presentMemberIds
-                    FilterChip(
-                        selected = on,
-                        onClick = { onTogglePresence(member.memberId) },
-                        label = {
-                            Text(
-                                text = member.displayName,
-                                style = MaterialTheme.typography.labelMedium,
+                // Вложенный тональный лоток «За столом» с нативными FilterChip
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = scheme.surface.copy(alpha = 0.36f),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        members.forEach { member ->
+                            val on = member.memberId in presentMemberIds
+                            FilterChip(
+                                selected = on,
+                                onClick = { onTogglePresence(member.memberId) },
+                                label = {
+                                    Text(
+                                        text = member.displayName,
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                },
+                                leadingIcon = if (on) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                } else null,
+                                shape = CircleShape,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = scheme.surface,
+                                    selectedLabelColor = scheme.onSurface,
+                                    selectedLeadingIconColor = scheme.primary,
+                                    containerColor = Color.Transparent,
+                                    labelColor = scheme.onPrimaryContainer.copy(alpha = 0.75f),
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = on,
+                                    borderColor = scheme.onPrimaryContainer.copy(alpha = 0.24f),
+                                    selectedBorderColor = Color.Transparent,
+                                ),
                             )
-                        },
-                        leadingIcon = if (on) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else null,
-                        shape = CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = scheme.surface.copy(alpha = 0.92f),
-                            selectedLabelColor = scheme.onSurface,
-                            selectedLeadingIconColor = scheme.primary,
-                            containerColor = Color.Transparent,
-                            labelColor = scheme.onPrimaryContainer.copy(alpha = 0.72f),
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = on,
-                            borderColor = scheme.onPrimaryContainer.copy(alpha = 0.28f),
-                            selectedBorderColor = Color.Transparent,
-                        ),
-                    )
+                        }
+                    }
                 }
             }
         }

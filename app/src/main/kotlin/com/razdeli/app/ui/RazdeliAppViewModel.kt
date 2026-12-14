@@ -15,6 +15,7 @@ import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelUiState
 import com.razdeli.app.ocr.LocalVlmReceiptEngine
+import com.razdeli.app.sync.NearbyMode
 import com.razdeli.app.sync.NearbyRoomManager
 import com.razdeli.app.sync.NearbyRoomState
 import com.razdeli.domain.balance.BalanceSummary
@@ -248,8 +249,13 @@ class RazdeliAppViewModel(
                 photoStore.saveFromUri(receiptId, sourcePhotoUri)
             }
             navigateTo(AppScreen.ReceiptDetail(receiptId), back = false)
-            openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST)
-            showToast("Чек сохранён, можно раздать рядом")
+            val nearbyMode = nearbyState.value.mode
+            if (nearbyMode == NearbyMode.HOSTING || nearbyMode == NearbyMode.CONNECTED_AS_GUEST) {
+                showToast("Чек сохранён и отправлен в комнату")
+            } else {
+                openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST)
+                showToast("Чек сохранён, можно раздать рядом")
+            }
         }
     }
 
