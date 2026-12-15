@@ -64,6 +64,9 @@ data class GroupState(
  */
 object GroupStateReducer {
 
+    /** Маркер объединённого (скрытого) дубля участника без изменения CBOR-схемы. */
+    const val MERGED_MEMBER_PREFIX = "__merged__:"
+
     private data class ShareKey(val receiptId: String, val itemId: String, val memberId: String)
     private data class Lww<T>(val hlc: Hlc, val eventId: String, val value: T) {
         fun isNewerThan(other: Lww<*>?): Boolean {
@@ -192,11 +195,19 @@ object GroupStateReducer {
             activeSettlements[id] = value
         }
 
+        val activeMembers = LinkedHashMap<String, MemberState>()
+        for ((id, reg) in membersLww) {
+            val m = reg.value
+            if (m.displayName.isNotBlank() && !m.avatarColorHex.startsWith(MERGED_MEMBER_PREFIX)) {
+                activeMembers[id] = m
+            }
+        }
+
         return GroupState(
             groupId = groupId,
             name = groupMeta?.value?.name ?: "",
             currency = groupMeta?.value?.currency ?: "RUB",
-            members = membersLww.mapValues { it.value.value },
+            members = activeMembers,
             receipts = activeReceipts,
             settlements = activeSettlements,
             knownEventIds = uniqueEvents.keys.toSet(),

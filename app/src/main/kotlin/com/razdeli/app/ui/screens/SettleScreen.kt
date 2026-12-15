@@ -25,12 +25,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -57,6 +60,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.data.AvatarSpec
+import com.razdeli.app.sync.BankAppLauncher
 import com.razdeli.app.sync.SettlementCardRenderer
 import com.razdeli.app.ui.components.CelebrationPulseOverlay
 import com.razdeli.app.ui.components.FormattedMoneyText
@@ -88,6 +92,7 @@ fun SettleScreen(
     balanceSummary: BalanceSummary?,
     initialRoundTo10: Boolean = false,
     onBack: () -> Unit,
+    onOpenReceipt: (String) -> Unit = {},
     onRecordTransfer: (fromId: String, toId: String, amountMinor: Long) -> Unit,
     onUpdateMemberSbp: (memberId: String, phone: String?, bank: String?) -> Unit = { _, _, _ -> },
     onCopyToast: (String) -> Unit = {},
@@ -105,8 +110,13 @@ fun SettleScreen(
                 .thenBy { it.displayName.lowercase() }
         )
     }
+    val myPreferredBank = remember(state.members, myMemberId) {
+        myMemberId?.let { state.members[it]?.avatarColorHex }?.let { AvatarSpec.parse(it).sbpBank }
+    }
     var roundTo10 by remember(initialRoundTo10) { mutableStateOf(initialRoundTo10) }
     var sbpEditingMemberId by remember { mutableStateOf<String?>(null) }
+    var breakdownMemberId by remember { mutableStateOf<String?>(null) }
+    var showAnalyticsSheet by remember { mutableStateOf(false) }
 
     // Праздничный микро-импульс, когда все долги закрыты
     var prevTransfersCount by remember { mutableIntStateOf(transfers.size) }
@@ -150,6 +160,22 @@ fun SettleScreen(
         onCopyToast(toast)
     }
 
+    fun openBankForSbp(phoneOrBadge: String, recipientName: String, recipientBank: String?, amountMinor: Long? = null) {
+        val res = BankAppLauncher.copyAndOpenBank(
+            context = context,
+            phoneOrBadge = phoneOrBadge,
+            recipientName = recipientName,
+            preferredSenderBank = myPreferredBank,
+            recipientBank = recipientBank,
+        )
+        val sumPart = amountMinor?.let { " (${MoneyMath.formatRubles(it)})" }.orEmpty()
+        if (res.launched && res.bankName != null) {
+            onCopyToast("Номер скопирован, открываем ${res.bankName}$sumPart")
+        } else {
+            onCopyToast("Номер СБП скопирован, вставьте его в приложении банка$sumPart")
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -179,18 +205,34 @@ fun SettleScreen(
                     }
                 },
                 actions = {
-                    if (transfers.isNotEmpty()) {
-                        HeroIconButton(
-                            icon = Icons.Rounded.Share,
-                            contentDescription = "Поделиться текстом",
-                            onClick = ::shareTextSummary,
-                            color = HeroColor.DEFAULT,
-                            variant = HeroButtonVariant.FLAT,
-                            size = 38.dp,
-                            iconSize = 18.dp,
-                            shape = CircleShape,
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(end = 12.dp),
+                    ) {
+                        if (state.receipts.isNotEmpty()) {
+                            HeroIconButton(
+                                icon = Icons.Rounded.BarChart,
+                                contentDescription = "Итоги компании",
+                                onClick = { showAnalyticsSheet = true },
+                                color = HeroColor.DEFAULT,
+                                variant = HeroButtonVariant.FLAT,
+                                size = 38.dp,
+                                iconSize = 19.dp,
+                                shape = CircleShape,
+                            )
+                        }
+                        if (transfers.isNotEmpty()) {
+                            HeroIconButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = "Поделиться текстом",
+                                onClick = ::shareTextSummary,
+                                color = HeroColor.DEFAULT,
+                                variant = HeroButtonVariant.FLAT,
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                                shape = CircleShape,
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -322,48 +364,81 @@ fun SettleScreen(
                                     )
                                 }
 
-                                // Блок СБП-реквизитов получателя (либо быстрый ввод прямо отсюда)
+                                // Блок СБП-реквизитов получателя + кнопка «Открыть банк»
                                 if (sbpBadge != null) {
-                                    Surface(
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = hero.content2,
-                                        border = BorderStroke(1.dp, hero.divider),
-                                        onClick = {
-                                            val toCopy = toSpec.sbpPhone?.ifBlank { null } ?: sbpBadge
-                                            copyToClipboard("СБП $toName", toCopy, "Скопировали СБП ($toName)")
-                                        },
+                                    val phoneVal = toSpec.sbpPhone?.ifBlank { null } ?: sbpBadge
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = hero.content2,
+                                            border = BorderStroke(1.dp, hero.divider),
+                                            onClick = {
+                                                copyToClipboard("СБП $toName", phoneVal, "Скопировали СБП ($toName)")
+                                            },
+                                            modifier = Modifier.weight(1f),
                                         ) {
                                             Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.weight(1f),
                                             ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    modifier = Modifier.weight(1f),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.AccountBalance,
+                                                        contentDescription = null,
+                                                        tint = hero.success,
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                    Text(
+                                                        text = sbpBadge,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = hero.foreground,
+                                                    )
+                                                }
                                                 Icon(
-                                                    imageVector = Icons.Rounded.AccountBalance,
-                                                    contentDescription = null,
-                                                    tint = hero.success,
-                                                    modifier = Modifier.size(16.dp),
-                                                )
-                                                Text(
-                                                    text = "СБП: $sbpBadge",
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = hero.foreground,
+                                                    imageVector = Icons.Rounded.ContentCopy,
+                                                    contentDescription = "Скопировать",
+                                                    tint = hero.foregroundMuted,
+                                                    modifier = Modifier.size(15.dp),
                                                 )
                                             }
-                                            Text(
-                                                text = "Копир.",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = hero.foregroundMuted,
-                                            )
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = hero.primary,
+                                            onClick = {
+                                                openBankForSbp(phoneVal, toName, toSpec.sbpBank, displayAmount)
+                                            },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Text(
+                                                    text = "В банк",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = hero.primaryForeground,
+                                                )
+                                                Icon(
+                                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                    contentDescription = "Открыть банк",
+                                                    tint = hero.primaryForeground,
+                                                    modifier = Modifier.size(14.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 } else {
@@ -485,12 +560,12 @@ fun SettleScreen(
                     }
                 }
 
-                // Всегда доступный справочник реквизитов СБП всех участников комнаты
+                // Всегда доступный справочник участников: баланс («Откуда сумма?») и СБП
                 if (allMembers.isNotEmpty()) {
                     item(key = "members_sbp_directory") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                text = "Реквизиты участников (СБП)",
+                                text = "Участники: расшифровка и СБП",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = hero.foregroundMuted,
@@ -501,16 +576,10 @@ fun SettleScreen(
                                     val spec = remember(member.avatarColorHex) { AvatarSpec.parse(member.avatarColorHex) }
                                     val badge = spec.formatSbpBadge()
                                     val isMe = member.memberId == myMemberId
+                                    val netBalance = summary.memberBalancesMinor[member.memberId] ?: 0L
                                     Surface(
                                         color = androidx.compose.ui.graphics.Color.Transparent,
-                                        onClick = {
-                                            if (badge != null) {
-                                                val toCopy = spec.sbpPhone?.ifBlank { null } ?: badge
-                                                copyToClipboard("СБП ${member.displayName}", toCopy, "Скопировали СБП (${member.displayName})")
-                                            } else {
-                                                sbpEditingMemberId = member.memberId
-                                            }
-                                        },
+                                        onClick = { breakdownMemberId = member.memberId },
                                     ) {
                                         Row(
                                             modifier = Modifier
@@ -531,14 +600,27 @@ fun SettleScreen(
                                                     memberId = member.memberId,
                                                 )
                                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        Text(
+                                                            text = if (isMe) "${member.displayName} (вы)" else member.displayName,
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = hero.foreground,
+                                                        )
+                                                        if (netBalance != 0L) {
+                                                            Text(
+                                                                text = MoneyMath.formatRubles(netBalance, withSign = true),
+                                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (netBalance > 0L) hero.success else hero.danger,
+                                                            )
+                                                        }
+                                                    }
                                                     Text(
-                                                        text = if (isMe) "${member.displayName} (вы)" else member.displayName,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        color = hero.foreground,
-                                                    )
-                                                    Text(
-                                                        text = badge ?: "Реквизиты СБП не указаны",
+                                                        text = badge ?: "СБП не указаны (нажмите для деталей)",
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = if (badge != null) hero.success else hero.foregroundMuted,
                                                     )
@@ -648,6 +730,37 @@ fun SettleScreen(
                 onUpdateMemberSbp(editingId, phone, bank)
                 sbpEditingMemberId = null
             },
+        )
+    }
+
+    val detailMemberId = breakdownMemberId
+    if (detailMemberId != null) {
+        MemberBreakdownSheet(
+            state = state,
+            summary = summary,
+            memberId = detailMemberId,
+            isMe = detailMemberId == myMemberId,
+            onDismiss = { breakdownMemberId = null },
+            onCopySbp = { phoneVal, name -> copyToClipboard("СБП $name", phoneVal, "Скопировали СБП ($name)") },
+            onOpenBank = { phoneVal, name, bank -> openBankForSbp(phoneVal, name, bank) },
+            onEditSbp = {
+                breakdownMemberId = null
+                sbpEditingMemberId = detailMemberId
+            },
+        )
+    }
+
+    if (showAnalyticsSheet) {
+        GroupAnalyticsSheet(
+            state = state,
+            summary = summary,
+            myMemberId = myMemberId,
+            onDismiss = { showAnalyticsSheet = false },
+            onSelectMember = { mid ->
+                showAnalyticsSheet = false
+                breakdownMemberId = mid
+            },
+            onSelectReceipt = onOpenReceipt,
         )
     }
 }

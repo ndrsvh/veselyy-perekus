@@ -367,6 +367,118 @@ class RazdeliRepository(
         updateMember(gid, memberId, member.displayName, encoded)
     }
 
+    /**
+     * Склеивает дубликат участника [sourceMemberId] в [targetMemberId] стандартными CRDT-событиями:
+     * переносит оплаты чеков, доли по позициям, переводы и скрывает дубликат маркером __merged__:.
+     */
+    fun mergeMembers(groupId: String, sourceMemberId: String, targetMemberId: String): Boolean {
+        if (sourceMemberId == targetMemberId) return false
+        val me = _profile.value ?: return false
+        val state = _activeGroupState.value?.takeIf { it.groupId == groupId } ?: return false
+        val source = state.members[sourceMemberId] ?: return false
+        val target = state.members[targetMemberId] ?: return false
+
+        val events = mutableListOf<GroupEvent>()
+
+        // 1. Переносим оплаты чеков и доли позиций
+        for (receipt in state.receipts.values) {
+            if (receipt.paidByMemberId == sourceMemberId) {
+                events += buildSignedEvent(
+                    groupId,
+                    me,
+                    EventPayload.ReceiptUpserted(
+                        receiptId = receipt.receiptId,
+                        paidByMemberId = targetMemberId,
+                        merchantName = receipt.merchantName,
+                        purchasedAtMs = receipt.purchasedAtMs,
+                        items = receipt.items,
+                        adjustments = receipt.adjustments,
+                    ),
+                )
+            }
+            for ((itemId, shares) in receipt.sharesByItemId) {
+                val srcWeight = shares[sourceMemberId] ?: 0
+                if (srcWeight > 0) {
+                    val dstWeight = shares[targetMemberId] ?: 0
+                    events += buildSignedEvent(
+                        groupId,
+                        me,
+                        EventPayload.ItemShareSet(receipt.receiptId, itemId, sourceMemberId, 0),
+                    )
+                    events += buildSignedEvent(
+                        groupId,
+                        me,
+                        EventPayload.ItemShareSet(receipt.receiptId, itemId, targetMemberId, dstWeight + srcWeight),
+                    )
+                }
+            }
+        }
+
+        // 2. Переносим переводы (если получился перевод самому себе — просто аннулируем)
+        for (settlement in state.settlements.values) {
+            if (settlement.fromMemberId == sourceMemberId || settlement.toMemberId == sourceMemberId) {
+                events += buildSignedEvent(
+                    groupId,
+                    me,
+                    EventPayload.SettlementVoided(settlement.settlementId),
+                )
+                val newFrom = if (settlement.fromMemberId == sourceMemberId) targetMemberId else settlement.fromMemberId
+                val newTo = if (settlement.toMemberId == sourceMemberId) targetMemberId else settlement.toMemberId
+                if (newFrom != newTo && settlement.amountMinor > 0L) {
+                    events += buildSignedEvent(
+                        groupId,
+                        me,
+                        EventPayload.SettlementRecorded(
+                            settlementId = UUID.randomUUID().toString(),
+                            fromMemberId = newFrom,
+                            toMemberId = newTo,
+                            amountMinor = settlement.amountMinor,
+                            note = settlement.note,
+                            settledAtMs = settlement.settledAtMs,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // 3. Если у целевого участника не было СБП, а у дубля было — перенесём аккуратно
+        val srcSpec = AvatarSpec.parse(source.avatarColorHex)
+        val dstSpec = AvatarSpec.parse(target.avatarColorHex)
+        if (!dstSpec.hasSbp && srcSpec.hasSbp) {
+            val enriched = dstSpec.copy(sbpPhone = srcSpec.sbpPhone, sbpBank = srcSpec.sbpBank).encode()
+            events += buildSignedEvent(
+                groupId,
+                me,
+                EventPayload.MemberUpserted(
+                    memberId = targetMemberId,
+                    displayName = target.displayName,
+                    avatarColorHex = enriched,
+                    publicKeyDer = target.publicKeyDer,
+                ),
+            )
+            if (targetMemberId == me.memberId) {
+                createOrUpdateProfile(target.displayName, enriched)
+            }
+        }
+
+        // 4. Помечаем дубликат как объединённый
+        events += buildSignedEvent(
+            groupId,
+            me,
+            EventPayload.MemberUpserted(
+                memberId = sourceMemberId,
+                displayName = "",
+                avatarColorHex = "${GroupStateReducer.MERGED_MEMBER_PREFIX}$targetMemberId",
+                publicKeyDer = ByteArray(0),
+            ),
+        )
+
+        appendEventsInternal(groupId, events, notifySync = true)
+        _presentMemberIds.value = (_presentMemberIds.value - sourceMemberId) + targetMemberId
+        recomputeActiveState(resetPresence = false)
+        return true
+    }
+
     fun applyHabitPredictions(groupId: String, receiptId: String): Int {
         val me = _profile.value ?: return 0
         val state = _activeGroupState.value ?: return 0

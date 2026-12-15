@@ -1,5 +1,6 @@
 package com.razdeli.app.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
@@ -165,11 +167,13 @@ fun ReceiptDetailScreen(
     onOpenSyncGuest: () -> Unit,
 ) {
     val hero = HeroTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
     val haptic = LocalHapticFeedback.current
     val state = groupState ?: return
     val receipt = state.receipts[receiptId] ?: return
     val bd = balanceSummary?.receiptBreakdowns?.get(receiptId)
     val payerName = state.members[receipt.paidByMemberId]?.displayName ?: "Участник"
+    val itemsSubtotalMinor = remember(receipt.items) { receipt.items.sumOf { it.totalMinor } }
 
     val membersList = remember(state.members, myMemberId) {
         state.members.values.sortedWith(
@@ -374,6 +378,10 @@ fun ReceiptDetailScreen(
                 ),
             )
 
+            val perPerson = bd?.memberConsumedMinor.orEmpty()
+            val claimedCount = membersList.count { (perPerson[it.memberId] ?: 0L) > 0L }
+            val waitingNames = membersList.filter { (perPerson[it.memberId] ?: 0L) <= 0L }.map { it.displayName }
+
             // Липкая полоса прогресса и мгновенного переключения участника
             Column(
                 modifier = Modifier
@@ -395,7 +403,6 @@ fun ReceiptDetailScreen(
                         .clip(CircleShape),
                 )
 
-                val perPerson = bd?.memberConsumedMinor.orEmpty()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -430,14 +437,26 @@ fun ReceiptDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                             ) {
-                                MemberAvatar(
-                                    name = member.displayName,
-                                    colorHex = member.avatarColorHex,
-                                    size = 24.dp,
-                                    memberId = member.memberId,
-                                )
+                                Box {
+                                    MemberAvatar(
+                                        name = member.displayName,
+                                        colorHex = member.avatarColorHex,
+                                        size = 24.dp,
+                                        memberId = member.memberId,
+                                    )
+                                    if (personMinor > 0L) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(hero.success)
+                                                .border(1.dp, pillBg, CircleShape),
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = member.displayName,
+                                    text = if (member.memberId == myMemberId) "${member.displayName} (я)" else member.displayName,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                                     color = pillFg,
@@ -456,6 +475,62 @@ fun ReceiptDetailScreen(
                         }
                     }
                 }
+
+                // Подсказка, если отмечаем за друга (чтобы случайно не забыть вернуться к себе)
+                if (myMemberId != null && activeMarkerId != myMemberId && activeMarker != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Отмечаете блюда за ${activeMarker.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = hero.warning,
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = hero.content2,
+                            onClick = { activeMarkerId = myMemberId },
+                        ) {
+                            Text(
+                                text = "Вернуться к себе",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = hero.foreground,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                } else if (membersList.size > 1) {
+                    Text(
+                        text = if (waitingNames.isEmpty()) {
+                            "Все участники ($claimedCount из ${membersList.size}) уже отметились"
+                        } else {
+                            "Отметились $claimedCount из ${membersList.size}, ждём: ${waitingNames.joinToString(", ")}"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = hero.foregroundMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            fun shareReminderToChat() {
+                val waitingLine = if (waitingNames.isNotEmpty()) {
+                    "\nЖдём: ${waitingNames.joinToString(", ")}"
+                } else ""
+                val leftLine = if (unassignedCount > 0) {
+                    " (осталось разобрать $unassignedCount поз.)"
+                } else ""
+                val text = "Ребят, отметьтесь в чеке «${receipt.merchantName.ifBlank { "Чек" }}» на ${MoneyMath.formatRubles(receipt.totalMinor)}$leftLine$waitingLine"
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(Intent.createChooser(intent, "Напомнить в чат"))
             }
 
             LazyColumn(
@@ -512,6 +587,18 @@ fun ReceiptDetailScreen(
                                     contentPadding = PaddingValues(horizontal = 14.dp),
                                 ) {
                                     Text("Остаток ($unassignedCount) на всех", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                }
+                                HeroButton(
+                                    onClick = ::shareReminderToChat,
+                                    color = HeroColor.DEFAULT,
+                                    variant = HeroButtonVariant.FLAT,
+                                    shape = CircleShape,
+                                    height = 36.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                ) {
+                                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Напомнить в чат", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -881,6 +968,58 @@ fun ReceiptDetailScreen(
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("Сбор или скидка", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                // Быстрые чаевые 5% / 10% / 15% в одно касание
+                if (itemsSubtotalMinor > 0L) {
+                    item(key = "quick_tips_row") {
+                        val existingTip = receipt.adjustments.firstOrNull { it.kind == AdjustmentKind.TIP }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Чаевые:",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foregroundMuted,
+                                modifier = Modifier.padding(start = 2.dp),
+                            )
+                            listOf(5, 10, 15).forEach { pct ->
+                                val tipMinor = (itemsSubtotalMinor * pct / 100.0).roundToLong()
+                                val isActive = existingTip != null && existingTip.amountMinor == tipMinor
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (isActive) hero.primary else hero.content1,
+                                    border = BorderStroke(1.dp, if (isActive) hero.primary else hero.divider),
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        if (isActive && existingTip != null) {
+                                            onDeleteAdjustment(existingTip.adjustmentId)
+                                        } else {
+                                            onUpsertAdjustment(
+                                                existingTip?.adjustmentId,
+                                                "Чаевые $pct%",
+                                                AdjustmentKind.TIP,
+                                                tipMinor,
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = "+$pct% (${MoneyMath.formatRubles(tipMinor)})",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isActive) hero.primaryForeground else hero.foreground,
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -162,6 +162,18 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == Intent.ACTION_SEND_MULTIPLE && intent.type.orEmpty().startsWith("image/")) {
+            val uris: List<Uri> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+            }
+            if (uris.isNotEmpty()) {
+                viewModel.openSharedReceiptImages(uris)
+            }
+            return
+        }
         val uri: Uri? = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> {
@@ -332,6 +344,9 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.AUTO, SyncSheetRole.HOST) },
                     onAddMember = viewModel::addManualMember,
                     onUpdateMember = viewModel::updateMember,
+                    onMergeMembers = viewModel::mergeMembers,
+                    onUpdateMemberSbp = viewModel::updateMemberSbp,
+                    onCopyToast = viewModel::showToast,
                     onPickMemberPhoto = viewModel::setMemberAvatarPhoto,
                     onDeleteMemberPhoto = viewModel::deleteMemberAvatarPhoto,
                 )
@@ -423,6 +438,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     balanceSummary = balanceSummary,
                     initialRoundTo10 = settings.roundTransfersTo10,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                    onOpenReceipt = { rid -> viewModel.navigateTo(AppScreen.ReceiptDetail(rid), back = false) },
                     onRecordTransfer = viewModel::recordSettlement,
                     onUpdateMemberSbp = viewModel::updateMemberSbp,
                     onCopyToast = viewModel::showToast,

@@ -1,5 +1,8 @@
 package com.razdeli.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
@@ -38,13 +41,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -80,15 +86,18 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.sync.AppUpdateState
+import com.razdeli.app.sync.BankAppLauncher
 import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
@@ -103,6 +112,7 @@ import com.razdeli.app.ui.heroui.HeroInput
 import com.razdeli.app.ui.heroui.HeroTheme
 import com.razdeli.app.ui.theme.AvatarPaletteHex
 import com.razdeli.domain.balance.BalanceSummary
+import com.razdeli.domain.balance.MemberBreakdownCalculator
 import com.razdeli.domain.balance.OptimalSettlementSolver
 import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.MemberState
@@ -152,10 +162,14 @@ fun HomeScreen(
     onOpenSync: () -> Unit,
     onAddMember: (name: String, colorHex: String) -> Unit,
     onUpdateMember: (memberId: String, name: String, colorHex: String) -> Unit = { _, _, _ -> },
+    onMergeMembers: (sourceId: String, targetId: String) -> Unit = { _, _ -> },
+    onUpdateMemberSbp: (memberId: String, phone: String?, bank: String?) -> Unit = { _, _, _ -> },
+    onCopyToast: (String) -> Unit = {},
     onPickMemberPhoto: (memberId: String, uri: Uri) -> Unit = { _, _ -> },
     onDeleteMemberPhoto: (memberId: String) -> Unit = {},
 ) {
     val hero = HeroTheme.colors
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -167,9 +181,22 @@ fun HomeScreen(
     var showCreateGroupDialog by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf<GroupListItem?>(null) }
     var deletingGroup by remember { mutableStateOf<GroupListItem?>(null) }
+    var showAnalyticsSheet by remember { mutableStateOf(false) }
+    var breakdownMemberId by remember { mutableStateOf<String?>(null) }
+    var sbpEditingMemberId by remember { mutableStateOf<String?>(null) }
+    var showReceiptSearch by remember { mutableStateOf(false) }
+    var receiptSearchQuery by remember { mutableStateOf("") }
+    var onlyUnassignedReceipts by remember { mutableStateOf(false) }
 
     val state = groupState ?: return
     val summary = balanceSummary ?: return
+
+    val duplicateCandidates = remember(state.members) {
+        MemberBreakdownCalculator.findDuplicateMembers(state)
+    }
+    val myPreferredBank = remember(state.members, profile?.memberId) {
+        profile?.memberId?.let { state.members[it]?.avatarColorHex }?.let { AvatarSpec.parse(it).sbpBank }
+    }
 
     val suggestedMember = remember(state.members, summary.suggestedPayerId) {
         summary.suggestedPayerId?.let { state.members[it] }
@@ -185,6 +212,26 @@ fun HomeScreen(
     }
     val sortedReceipts = remember(state.receipts) {
         state.receipts.values.sortedByDescending { it.purchasedAtMs }
+    }
+    val unassignedReceiptsCount = remember(sortedReceipts, summary) {
+        sortedReceipts.count { r ->
+            val bd = summary.receiptBreakdowns[r.receiptId]
+            bd != null && !bd.isFullyAssigned
+        }
+    }
+    val filteredReceipts = remember(sortedReceipts, receiptSearchQuery, onlyUnassignedReceipts, summary) {
+        val q = receiptSearchQuery.trim().lowercase()
+        sortedReceipts.filter { r ->
+            val passFilter = if (onlyUnassignedReceipts) {
+                val bd = summary.receiptBreakdowns[r.receiptId]
+                bd != null && !bd.isFullyAssigned
+            } else true
+            val passQuery = if (q.isEmpty()) true else {
+                r.merchantName.lowercase().contains(q) ||
+                    r.items.any { it.name.lowercase().contains(q) }
+            }
+            passFilter && passQuery
+        }
     }
     val totalSpentMinor = remember(sortedReceipts) {
         sortedReceipts.sumOf { it.totalMinor }
@@ -439,31 +486,155 @@ fun HomeScreen(
                     )
                 }
 
-                // 3. ЧЕКИ ВЕЧЕРА СРАЗУ НА ПЕРВОМ ЭКРАНЕ
+                // Авто-подсказка при обнаружении дублей участников (например, ручной «Петя» + зашедший друг)
+                if (duplicateCandidates.isNotEmpty()) {
+                    val dup = duplicateCandidates.first()
+                    item(key = "duplicate_member_banner") {
+                        HeroCard(
+                            backgroundColor = hero.warningFlat,
+                            borderColor = hero.warning.copy(alpha = 0.45f),
+                            elevation = 0.dp,
+                            shape = RoundedCornerShape(18.dp),
+                            contentPadding = PaddingValues(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Merge,
+                                    contentDescription = null,
+                                    tint = hero.warning,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Два участника «${dup.targetMember.displayName}»",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = hero.foreground,
+                                    )
+                                    Text(
+                                        text = "Можно склеить чеки и доли в одну карточку",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = hero.foregroundMuted,
+                                    )
+                                }
+                                HeroButton(
+                                    onClick = { onMergeMembers(dup.sourceMember.memberId, dup.targetMember.memberId) },
+                                    color = HeroColor.WARNING,
+                                    variant = HeroButtonVariant.SOLID,
+                                    shape = CircleShape,
+                                    height = 34.dp,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) {
+                                    Text("Склеить", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. ЧЕКИ ВЕЧЕРА + ПОИСК, ФИЛЬТР «НЕРАЗОБРАННЫЕ» И ИТОГИ КОМПАНИИ
                 item(key = "receipts_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, start = 2.dp, end = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Чеки вечера",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = hero.foregroundMuted,
-                        )
-                        Text(
-                            text = "+ Вручную",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = hero.foreground,
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable(onClick = onOpenManualReceipt)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, start = 2.dp, end = 2.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Чеки вечера",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foregroundMuted,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (sortedReceipts.isNotEmpty()) {
+                                    HeroIconButton(
+                                        icon = Icons.Rounded.BarChart,
+                                        contentDescription = "Итоги компании",
+                                        onClick = { showAnalyticsSheet = true },
+                                        size = 32.dp,
+                                        iconSize = 17.dp,
+                                        variant = HeroButtonVariant.FLAT,
+                                        shape = CircleShape,
+                                    )
+                                }
+                                if (sortedReceipts.size >= 2) {
+                                    HeroIconButton(
+                                        icon = if (showReceiptSearch) Icons.Rounded.Close else Icons.Rounded.Search,
+                                        contentDescription = "Поиск по чекам",
+                                        onClick = {
+                                            showReceiptSearch = !showReceiptSearch
+                                            if (!showReceiptSearch) receiptSearchQuery = ""
+                                        },
+                                        size = 32.dp,
+                                        iconSize = 17.dp,
+                                        variant = if (showReceiptSearch) HeroButtonVariant.SOLID else HeroButtonVariant.FLAT,
+                                        color = if (showReceiptSearch) HeroColor.PRIMARY else HeroColor.DEFAULT,
+                                        shape = CircleShape,
+                                    )
+                                }
+                                Text(
+                                    text = "+ Вручную",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foreground,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable(onClick = onOpenManualReceipt)
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+
+                        if (showReceiptSearch) {
+                            HeroInput(
+                                value = receiptSearchQuery,
+                                onValueChange = { receiptSearchQuery = it },
+                                placeholder = "Поиск по заведению или блюду…",
+                            )
+                        }
+
+                        if (unassignedReceiptsCount in 1 until sortedReceipts.size) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (!onlyUnassignedReceipts) hero.primary else hero.content1,
+                                    border = BorderStroke(1.dp, if (!onlyUnassignedReceipts) hero.primary else hero.divider),
+                                    onClick = { onlyUnassignedReceipts = false },
+                                ) {
+                                    Text(
+                                        text = "Все (${sortedReceipts.size})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (!onlyUnassignedReceipts) hero.primaryForeground else hero.foreground,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = if (onlyUnassignedReceipts) hero.primary else hero.content1,
+                                    border = BorderStroke(1.dp, if (onlyUnassignedReceipts) hero.primary else hero.divider),
+                                    onClick = { onlyUnassignedReceipts = true },
+                                ) {
+                                    Text(
+                                        text = "Неразобранные ($unassignedReceiptsCount)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (onlyUnassignedReceipts) hero.primaryForeground else hero.foreground,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -493,8 +664,23 @@ fun HomeScreen(
                             }
                         }
                     }
+                } else if (filteredReceipts.isEmpty()) {
+                    item(key = "receipts_search_empty") {
+                        HeroCard(
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(20.dp),
+                        ) {
+                            Text(
+                                text = "По запросу «${receiptSearchQuery.trim()}» ничего не найдено.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = hero.foregroundMuted,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
                 } else {
-                    items(sortedReceipts, key = { it.receiptId }) { receipt ->
+                    items(filteredReceipts, key = { it.receiptId }) { receipt ->
                         EditorialReceiptCard(
                             receipt = receipt,
                             members = state.members,
@@ -892,13 +1078,31 @@ fun HomeScreen(
         )
     }
 
-    val memberToEdit = editingMember?.let { snap -> groupState?.members?.get(snap.memberId) ?: snap }
+    val memberToEdit = editingMember?.let { snap -> state.members[snap.memberId] ?: snap }
     if (memberToEdit != null) {
+        val mergeCandidates = remember(state.members, memberToEdit.memberId, profile?.memberId) {
+            if (memberToEdit.memberId == profile?.memberId) {
+                emptyList()
+            } else {
+                state.members.values
+                    .filter { it.memberId != memberToEdit.memberId }
+                    .sortedWith(
+                        compareByDescending<MemberState> { it.displayName.equals(memberToEdit.displayName, ignoreCase = true) }
+                            .thenByDescending { it.publicKeyDer.isNotEmpty() }
+                            .thenBy { it.displayName.lowercase() }
+                    )
+            }
+        }
         AvatarEditorSheet(
             title = if (memberToEdit.memberId == profile?.memberId) "Мой профиль" else "Участник",
             memberId = memberToEdit.memberId,
             initialName = memberToEdit.displayName,
             initialAvatarEncoded = memberToEdit.avatarColorHex,
+            mergeTargets = mergeCandidates,
+            onMergeInto = { targetId ->
+                onMergeMembers(memberToEdit.memberId, targetId)
+                editingMember = null
+            },
             onDismiss = { editingMember = null },
             onSave = { name, encoded ->
                 onUpdateMember(memberToEdit.memberId, name, encoded)
@@ -906,6 +1110,71 @@ fun HomeScreen(
             },
             onPickPhoto = { uri -> onPickMemberPhoto(memberToEdit.memberId, uri) },
             onDeletePhoto = { onDeleteMemberPhoto(memberToEdit.memberId) },
+        )
+    }
+
+    if (showAnalyticsSheet) {
+        GroupAnalyticsSheet(
+            state = state,
+            summary = summary,
+            myMemberId = profile?.memberId,
+            onDismiss = { showAnalyticsSheet = false },
+            onSelectMember = { mid ->
+                showAnalyticsSheet = false
+                breakdownMemberId = mid
+            },
+            onSelectReceipt = onOpenReceipt,
+        )
+    }
+
+    val detailMemberId = breakdownMemberId
+    if (detailMemberId != null) {
+        MemberBreakdownSheet(
+            state = state,
+            summary = summary,
+            memberId = detailMemberId,
+            isMe = detailMemberId == profile?.memberId,
+            onDismiss = { breakdownMemberId = null },
+            onCopySbp = { phoneVal, name ->
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("СБП $name", phoneVal))
+                onCopyToast("Скопировали СБП ($name)")
+            },
+            onOpenBank = { phoneVal, name, bank ->
+                val res = BankAppLauncher.copyAndOpenBank(
+                    context = context,
+                    phoneOrBadge = phoneVal,
+                    recipientName = name,
+                    preferredSenderBank = myPreferredBank,
+                    recipientBank = bank,
+                )
+                onCopyToast(
+                    if (res.launched && res.bankName != null) "Номер скопирован, открываем ${res.bankName}"
+                    else "Номер СБП скопирован, вставьте в банке"
+                )
+            },
+            onEditSbp = {
+                breakdownMemberId = null
+                sbpEditingMemberId = detailMemberId
+            },
+        )
+    }
+
+    val sbpEditId = sbpEditingMemberId
+    val sbpEditMember = sbpEditId?.let { state.members[it] }
+    if (sbpEditId != null && sbpEditMember != null) {
+        val spec = remember(sbpEditMember.avatarColorHex) { AvatarSpec.parse(sbpEditMember.avatarColorHex) }
+        val isMe = sbpEditId == profile?.memberId
+        SbpEditorSheet(
+            title = if (isMe) "Мои реквизиты СБП" else "СБП: ${sbpEditMember.displayName}",
+            subtitle = if (isMe) "Синхронизируются во всех комнатах." else "Сохранятся для всех участников этой комнаты.",
+            initialPhone = spec.sbpPhone.orEmpty(),
+            initialBank = spec.sbpBank.orEmpty(),
+            onDismiss = { sbpEditingMemberId = null },
+            onSave = { phone, bank ->
+                onUpdateMemberSbp(sbpEditId, phone, bank)
+                sbpEditingMemberId = null
+            },
         )
     }
 

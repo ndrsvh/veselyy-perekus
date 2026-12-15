@@ -1,5 +1,7 @@
 package com.razdeli.app.ui.screens
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Crop
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -53,6 +56,7 @@ import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -60,6 +64,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -81,6 +86,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -119,6 +125,7 @@ import com.razdeli.domain.ocr.ReceiptReconciler
 import com.razdeli.domain.ocr.ReconciliationSuggestion
 import kotlinx.coroutines.launch
 import java.util.UUID
+import kotlin.math.roundToLong
 
 private data class DraftLine(
     val id: String = UUID.randomUUID().toString(),
@@ -192,10 +199,13 @@ fun AddReceiptScreen(
     var cropDialogBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var expectedTotalMinor by remember { mutableStateOf<Long?>(null) }
 
-    // Встроенная камера CameraX
+    // Встроенная камера CameraX и текстовый импорт доставки
     var showCameraDialog by remember { mutableStateOf(false) }
     var cameraMultiFrameInitial by remember { mutableStateOf(false) }
     var cameraAppendMode by remember { mutableStateOf(false) }
+    var showPasteTextDialog by remember { mutableStateOf(false) }
+    var pastedReceiptText by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     // Мультивалюта для поездок
     var selectedCurrency by remember { mutableStateOf(CurrencyConverter.SUPPORTED.first()) }
@@ -599,6 +609,54 @@ fun AddReceiptScreen(
                         }
 
                         if (!scanning) {
+                            item(key = "paste_text_receipt_card") {
+                                HeroCard(
+                                    onClick = { showPasteTextDialog = true },
+                                    contentPadding = PaddingValues(14.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(hero.content2)
+                                                .border(1.dp, hero.divider, RoundedCornerShape(12.dp)),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentPaste,
+                                                contentDescription = null,
+                                                tint = hero.foreground,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = "Вставить чек текстом",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = hero.foreground,
+                                            )
+                                            Text(
+                                                text = "Заказ из Яндекс Еды, Самоката, ВкусВилла или чата",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = hero.foregroundMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = hero.foregroundSubtle, modifier = Modifier.size(20.dp))
+                                    }
+                                }
+                            }
+
                             item(key = "local_ai_card") {
                                 val aiSubtitle = when (localModelState.status) {
                                     LocalModelStatus.READY -> if (localModelState.enabled) {
@@ -1054,6 +1112,39 @@ fun AddReceiptScreen(
                                                     modifier = Modifier.width(104.dp),
                                                 )
                                             }
+                                            if (rawItemsMinor > 0L) {
+                                                Row(
+                                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Text(
+                                                        text = "Чаевые:",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = hero.foregroundMuted,
+                                                    )
+                                                    listOf(5, 10, 15).forEach { pct ->
+                                                        val tipMinor = (rawItemsMinor * pct / 100.0).roundToLong()
+                                                        Surface(
+                                                            shape = CircleShape,
+                                                            color = hero.content2,
+                                                            border = BorderStroke(1.dp, hero.divider),
+                                                            onClick = {
+                                                                adjTitle = "Чаевые $pct%"
+                                                                adjRublesText = minorToEditText(tipMinor)
+                                                            },
+                                                        ) {
+                                                            Text(
+                                                                text = "+$pct%",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = hero.foreground,
+                                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1279,6 +1370,99 @@ fun AddReceiptScreen(
             onCapturedUris = { uris ->
                 showCameraDialog = false
                 processImageUris(uris, appendToExisting = cameraAppendMode)
+            },
+        )
+    }
+
+    if (showPasteTextDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteTextDialog = false },
+            containerColor = hero.content1,
+            title = {
+                Text("Импорт чека из текста", fontWeight = FontWeight.Bold, color = hero.foreground)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Вставьте список позиций с ценами из доставки или переписки. Парсер сам разберёт названия, количество и суммы.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = hero.foregroundMuted,
+                    )
+                    HeroButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (clip.isNotBlank()) {
+                                pastedReceiptText = clip
+                            }
+                        },
+                        color = HeroColor.DEFAULT,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 36.dp,
+                    ) {
+                        Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Вставить из буфера", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    HeroInput(
+                        value = pastedReceiptText,
+                        onValueChange = { pastedReceiptText = it },
+                        placeholder = "Хинкали 4 шт 480 ₽\nХачапури 590 ₽\nКола 2×147 = 294",
+                        singleLine = false,
+                    )
+                }
+            },
+            confirmButton = {
+                HeroButton(
+                    onClick = {
+                        val rawLines = pastedReceiptText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        val boxes = rawLines.mapIndexed { idx, line ->
+                            com.razdeli.domain.ocr.OcrBox(
+                                text = line,
+                                xMin = 0f,
+                                yMin = idx * 30f,
+                                xMax = 1000f,
+                                yMax = idx * 30f + 24f,
+                            )
+                        }
+                        val parsed = com.razdeli.domain.ocr.HeuristicReceiptParser.parse(boxes, null)
+                        if (parsed.merchantName.isNotBlank() && parsed.merchantName != "Чек") {
+                            merchant = parsed.merchantName
+                        }
+                        expectedTotalMinor = parsed.expectedTotalMinor
+                        lines.clear()
+                        if (parsed.items.isNotEmpty()) {
+                            lines += parsed.items.map {
+                                DraftLine(
+                                    name = it.name,
+                                    quantityMillis = it.quantityMillis,
+                                    rublesText = minorToEditText(it.totalMinor),
+                                )
+                            }
+                            scanStatusNote = "Разобрано из текста: ${parsed.items.size} поз."
+                        } else {
+                            lines += DraftLine(name = "", rublesText = "")
+                            scanStatusNote = "Не удалось выделить позиции с ценами, проверьте формат"
+                        }
+                        parsed.adjustments.firstOrNull()?.let { a ->
+                            adjTitle = a.title
+                            adjRublesText = minorToEditText(a.amountMinor)
+                        }
+                        showPasteTextDialog = false
+                        activeTab = 1
+                    },
+                    enabled = pastedReceiptText.isNotBlank(),
+                    color = HeroColor.PRIMARY,
+                    variant = HeroButtonVariant.SOLID,
+                    shape = CircleShape,
+                    height = 38.dp,
+                ) {
+                    Text("Разобрать")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasteTextDialog = false }) { Text("Отмена") }
             },
         )
     }

@@ -465,6 +465,16 @@ class RazdeliAppViewModel(
         showToast("Участник обновлён")
     }
 
+    fun mergeMembers(sourceMemberId: String, targetMemberId: String) {
+        val state = activeGroupState.value ?: return
+        val srcName = state.members[sourceMemberId]?.displayName ?: "Участник"
+        val dstName = state.members[targetMemberId]?.displayName ?: "Участник"
+        if (repository.mergeMembers(state.groupId, sourceMemberId, targetMemberId)) {
+            avatarStore.deletePhoto(sourceMemberId)
+            showToast("Объединили «$srcName» в «$dstName»")
+        }
+    }
+
     fun applySmartHabits(receiptId: String) {
         val gid = activeGroupState.value?.groupId ?: return
         val count = repository.applyHabitPredictions(gid, receiptId)

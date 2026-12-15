@@ -21,6 +21,19 @@
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
 
+    <!-- Видимость популярных российских банковских приложений для кнопки «Открыть банк» (Android 11+) -->
+    <queries>
+        <package android:name="com.idamob.tinkoff.android" />
+        <package android:name="ru.sberbankmobile" />
+        <package android:name="ru.alfabank.mobile.android" />
+        <package android:name="ru.vtb24.mobilebanking.android" />
+        <package android:name="ru.ozon.fintech.finance" />
+        <package android:name="com.yandex.bank" />
+        <package android:name="ru.raiffeisennews" />
+        <package android:name="ru.gazprombank.android.mobilebank.app" />
+        <package android:name="ru.sovcomcard.halva.v1" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:fullBackupContent="@xml/backup_rules"
@@ -66,9 +79,14 @@
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
-            <!-- Приём скриншота доставки или фото чека через системное «Поделиться» -->
+            <!-- Приём одного или нескольких скриншотов доставки / фото чека через системное «Поделиться» -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>

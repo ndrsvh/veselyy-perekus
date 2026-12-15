@@ -984,6 +984,8 @@ fun AvatarEditorSheet(
     memberId: String,
     initialName: String,
     initialAvatarEncoded: String,
+    mergeTargets: List<com.razdeli.domain.crdt.MemberState> = emptyList(),
+    onMergeInto: (targetMemberId: String) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (name: String, avatarEncoded: String) -> Unit,
     onPickPhoto: (Uri) -> Unit,
@@ -1252,6 +1254,75 @@ fun AvatarEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Сохранить", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+
+            if (mergeTargets.isNotEmpty()) {
+                var showMergePicker by remember { mutableStateOf(false) }
+                HorizontalDivider(color = hero.divider)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroButton(
+                        onClick = { showMergePicker = !showMergePicker },
+                        color = HeroColor.WARNING,
+                        variant = HeroButtonVariant.FLAT,
+                        height = 42.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = if (showMergePicker) "Скрыть выбор дубля" else "Объединить дубликат с другим участником",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (showMergePicker) {
+                        Text(
+                            text = "Все чеки, доли и переводы «${name.ifBlank { initialName }}» перейдут выбранному участнику, а эта карточка скроется:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.foregroundMuted,
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            mergeTargets.forEach { target ->
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = hero.content2,
+                                    border = BorderStroke(1.dp, hero.divider),
+                                    onClick = { onMergeInto(target.memberId) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            MemberAvatar(
+                                                name = target.displayName,
+                                                colorHex = target.avatarColorHex,
+                                                size = 30.dp,
+                                                memberId = target.memberId,
+                                            )
+                                            Text(
+                                                text = target.displayName,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = hero.foreground,
+                                            )
+                                        }
+                                        Text(
+                                            text = "Объединить",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = hero.primary,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
         }
