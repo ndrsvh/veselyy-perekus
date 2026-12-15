@@ -217,8 +217,8 @@ fun MemberAvatar(
 
     val photoStore = LocalAvatarPhotoStore.current
     val rev = photoStore?.revision?.collectAsState()?.value ?: 0
-    val photoBitmap = remember(memberId, rev, photoStore) {
-        if (memberId != null && photoStore != null) photoStore.loadBitmap(memberId) else null
+    val photoBitmap = remember(memberId, spec.photoBase64, rev, photoStore) {
+        if (photoStore != null) photoStore.resolveBitmap(memberId, spec.photoBase64) else null
     }
 
     val outerModifier = if (bordered) {

@@ -418,11 +418,13 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                 )
 
                 AppScreen.Settle -> SettleScreen(
+                    myMemberId = profile?.memberId,
                     groupState = groupState,
                     balanceSummary = balanceSummary,
                     initialRoundTo10 = settings.roundTransfersTo10,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
                     onRecordTransfer = viewModel::recordSettlement,
+                    onUpdateMemberSbp = viewModel::updateMemberSbp,
                     onCopyToast = viewModel::showToast,
                 )
 
@@ -435,6 +437,10 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     appUpdateState = appUpdateState,
                     onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
                     onUpdateProfile = viewModel::updateMyProfile,
+                    onUpdateSbp = { phone, bank ->
+                        profile?.memberId?.let { id -> viewModel.updateMemberSbp(id, phone, bank) }
+                    },
+                    onCopyToast = viewModel::showToast,
                     onPickProfilePhoto = { uri ->
                         profile?.memberId?.let { id -> viewModel.setMemberAvatarPhoto(id, uri) }
                     },

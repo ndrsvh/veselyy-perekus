@@ -8,6 +8,7 @@ import android.net.Uri
 import com.razdeli.app.data.AppPreferences
 import com.razdeli.app.data.AppSettings
 import com.razdeli.app.data.AvatarPhotoStore
+import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.GroupListItem
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.data.RazdeliRepository
@@ -179,6 +180,15 @@ class RazdeliAppViewModel(
                 showToast("Обновлено по Wi-Fi от $peerName (+$added)")
             }
         }
+        // Однократная миграция локального фото профиля в синхронизируемый AvatarSpec
+        repository.profile.value?.let { me ->
+            val spec = AvatarSpec.parse(me.avatarColorHex)
+            if (!spec.hasSyncedPhoto && avatarStore.hasPhoto(me.memberId)) {
+                avatarStore.loadSyncThumbnailBase64(me.memberId)?.let { thumb ->
+                    repository.updateMemberPhotoBase64(activeGroupState.value?.groupId, me.memberId, thumb)
+                }
+            }
+        }
     }
 
     fun onAppForeground() {
@@ -274,18 +284,29 @@ class RazdeliAppViewModel(
 
     fun updateMyProfile(displayName: String, avatarSpecEncoded: String) {
         val me = profile.value ?: return
-        val gid = activeGroupState.value?.groupId
-        if (gid != null) {
-            repository.updateMember(gid, me.memberId, displayName, avatarSpecEncoded)
+        val incoming = AvatarSpec.parse(avatarSpecEncoded)
+        val current = AvatarSpec.parse(me.avatarColorHex)
+        val merged = if (incoming.photoBase64 == null && current.hasSyncedPhoto && avatarStore.hasPhoto(me.memberId)) {
+            incoming.copy(photoBase64 = current.photoBase64)
         } else {
-            repository.createOrUpdateProfile(displayName, avatarSpecEncoded)
+            incoming
         }
-        showToast("Профиль обновлён")
+        repository.updateMyProfileAcrossAllGroups(displayName, merged.encode())
+        showToast("Профиль обновлён и синхронизируется")
+    }
+
+    fun updateMemberSbp(memberId: String, phone: String?, bank: String?) {
+        val gid = activeGroupState.value?.groupId
+        repository.updateMemberSbp(gid, memberId, phone, bank)
+        val hasAny = !phone.isNullOrBlank() || !bank.isNullOrBlank()
+        showToast(if (hasAny) "Реквизиты СБП сохранены и синхронизируются" else "Реквизиты СБП очищены")
     }
 
     fun setMemberAvatarPhoto(memberId: String, uri: Uri) {
-        if (avatarStore.saveFromUri(memberId, uri)) {
-            showToast("Фото аватарки сохранено")
+        val thumbB64 = avatarStore.saveFromUriWithSyncBase64(memberId, uri)
+        if (thumbB64 != null) {
+            repository.updateMemberPhotoBase64(activeGroupState.value?.groupId, memberId, thumbB64)
+            showToast("Фото аватарки сохранено и синхронизируется")
         } else {
             showToast("Не удалось загрузить фото")
         }
@@ -293,6 +314,7 @@ class RazdeliAppViewModel(
 
     fun deleteMemberAvatarPhoto(memberId: String) {
         avatarStore.deletePhoto(memberId)
+        repository.updateMemberPhotoBase64(activeGroupState.value?.groupId, memberId, null)
         showToast("Фото аватарки удалено")
     }
 

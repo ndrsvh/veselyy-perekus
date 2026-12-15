@@ -1,9 +1,13 @@
 package com.razdeli.app.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,12 +34,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudSync
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
@@ -64,6 +70,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -120,6 +128,8 @@ fun SettingsScreen(
     appUpdateState: AppUpdateState = AppUpdateState(1, "1.0"),
     onBack: () -> Unit,
     onUpdateProfile: (name: String, avatarSpecEncoded: String) -> Unit,
+    onUpdateSbp: (phone: String?, bank: String?) -> Unit = { _, _ -> },
+    onCopyToast: (String) -> Unit = {},
     onPickProfilePhoto: (Uri) -> Unit,
     onDeleteProfilePhoto: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
@@ -138,8 +148,10 @@ fun SettingsScreen(
     onImportFile: () -> Unit,
 ) {
     val hero = HeroTheme.colors
+    val context = LocalContext.current
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var showProfileEditor by remember { mutableStateOf(false) }
+    var showSbpEditor by remember { mutableStateOf(false) }
     var showRelaysDialog by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -212,7 +224,7 @@ fun SettingsScreen(
                                         color = hero.foreground,
                                     )
                                     Text(
-                                        text = "Изменить имя, фото или аватарку",
+                                        text = "Изменить имя, фото, аватарку и СБП",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = hero.foregroundMuted,
                                     )
@@ -227,6 +239,89 @@ fun SettingsScreen(
                                 size = 38.dp,
                                 iconSize = 18.dp,
                             )
+                        }
+                    }
+                }
+
+                // Отдельная заметная карточка реквизитов СБП прямо под профилем
+                item(key = "sbp_card") {
+                    val mySpec = remember(profile.avatarColorHex) { AvatarSpec.parse(profile.avatarColorHex) }
+                    val sbpBadge = mySpec.formatSbpBadge()
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HeroSectionLabel("Реквизиты для переводов (СБП)")
+                        HeroCard(
+                            onClick = { showSbpEditor = true },
+                            contentPadding = PaddingValues(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(if (sbpBadge != null) hero.successFlat else hero.content2),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountBalance,
+                                            contentDescription = null,
+                                            tint = if (sbpBadge != null) hero.success else hero.foregroundMuted,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = sbpBadge ?: "Реквизиты не указаны",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = hero.foreground,
+                                        )
+                                        Text(
+                                            text = if (sbpBadge != null) {
+                                                "Видны друзьям во «Взаиморасчётах» и на PNG-карточке"
+                                            } else {
+                                                "Укажите телефон и банк, чтобы друзья видели, куда переводить"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = hero.foregroundMuted,
+                                        )
+                                    }
+                                }
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    if (sbpBadge != null) {
+                                        HeroIconButton(
+                                            icon = Icons.Rounded.ContentCopy,
+                                            contentDescription = "Скопировать реквизиты",
+                                            onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                                val value = mySpec.sbpPhone?.ifBlank { null } ?: sbpBadge
+                                                cm?.setPrimaryClip(ClipData.newPlainText("Мои СБП", value))
+                                                onCopyToast("Скопировали ваши реквизиты СБП")
+                                            },
+                                            size = 36.dp,
+                                            iconSize = 17.dp,
+                                            variant = HeroButtonVariant.FLAT,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = hero.foregroundSubtle,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -633,6 +728,21 @@ fun SettingsScreen(
         )
     }
 
+    if (showSbpEditor && profile != null) {
+        val mySpec = remember(profile.avatarColorHex) { AvatarSpec.parse(profile.avatarColorHex) }
+        SbpEditorSheet(
+            title = "Мои реквизиты СБП",
+            subtitle = "Синхронизируются во всех комнатах и показываются друзьям на экране «Взаиморасчёты».",
+            initialPhone = mySpec.sbpPhone.orEmpty(),
+            initialBank = mySpec.sbpBank.orEmpty(),
+            onDismiss = { showSbpEditor = false },
+            onSave = { phone, bank ->
+                onUpdateSbp(phone, bank)
+                showSbpEditor = false
+            },
+        )
+    }
+
     if (showRelaysDialog) {
         RelayListEditorDialog(
             relays = settings.relayUrls,
@@ -888,12 +998,22 @@ fun AvatarEditorSheet(
     var sbpBank by remember(memberId, initialAvatarEncoded) { mutableStateOf(initialSpec.sbpBank.orEmpty()) }
 
     val photoStore = LocalAvatarPhotoStore.current
-    val hasPhoto = photoStore?.hasPhoto(memberId) == true
+    val photoRev = photoStore?.revision?.collectAsState()?.value ?: 0
+    var photoRemoved by remember(memberId, initialAvatarEncoded) { mutableStateOf(false) }
+    val currentPhotoBase64 = remember(memberId, initialSpec.photoBase64, photoRev, photoRemoved) {
+        when {
+            photoRemoved -> null
+            photoStore != null && photoStore.hasPhoto(memberId) -> photoStore.loadSyncThumbnailBase64(memberId) ?: initialSpec.photoBase64
+            else -> initialSpec.photoBase64
+        }
+    }
+    val hasPhoto = !currentPhotoBase64.isNullOrBlank()
 
     val photoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            photoRemoved = false
             onPickPhoto(uri)
         }
     }
@@ -934,7 +1054,11 @@ fun AvatarEditorSheet(
             ) {
                 MemberAvatar(
                     name = name.ifBlank { "?" },
-                    colorHex = AvatarSpec(colorHex, emoji).encode(),
+                    colorHex = AvatarSpec(
+                        colorHex = colorHex,
+                        emoji = emoji,
+                        photoBase64 = currentPhotoBase64,
+                    ).encode(),
                     size = 72.dp,
                     memberId = memberId,
                 )
@@ -957,7 +1081,10 @@ fun AvatarEditorSheet(
                     }
                     if (hasPhoto) {
                         HeroButton(
-                            onClick = onDeletePhoto,
+                            onClick = {
+                                photoRemoved = true
+                                onDeletePhoto()
+                            },
                             color = HeroColor.DANGER,
                             variant = HeroButtonVariant.BORDERED,
                             height = 38.dp,
@@ -1113,6 +1240,7 @@ fun AvatarEditorSheet(
                             emoji = emoji,
                             sbpPhone = sbpPhone.trim().ifEmpty { null },
                             sbpBank = sbpBank.trim().ifEmpty { null },
+                            photoBase64 = currentPhotoBase64,
                         ).encode()
                         onSave(cleanName, encoded)
                     }
@@ -1124,6 +1252,134 @@ fun AvatarEditorSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("Сохранить", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+/**
+ * Отдельная лёгкая шторка для быстрого ввода/редактирования реквизитов СБП
+ * (используется и в Настройках, и прямо на экране «Взаиморасчёты»).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SbpEditorSheet(
+    title: String,
+    subtitle: String,
+    initialPhone: String,
+    initialBank: String,
+    onDismiss: () -> Unit,
+    onSave: (phone: String?, bank: String?) -> Unit,
+) {
+    val hero = HeroTheme.colors
+    var phone by remember(initialPhone) { mutableStateOf(initialPhone) }
+    var bank by remember(initialBank) { mutableStateOf(initialBank) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = hero.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = hero.foreground)
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
+                    onClick = onDismiss,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                )
+            }
+
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = hero.foregroundMuted,
+            )
+
+            HeroInput(
+                value = phone,
+                onValueChange = { phone = it },
+                label = "Телефон для СБП",
+                placeholder = "+7 999 123-45-67",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Банк",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = hero.foregroundMuted,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SbpBankPresets.forEach { preset ->
+                        val picked = bank.equals(preset, ignoreCase = true)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (picked) hero.primary else hero.content2,
+                            border = BorderStroke(
+                                1.dp,
+                                if (picked) hero.primary else hero.divider,
+                            ),
+                            onClick = { bank = if (picked) "" else preset },
+                        ) {
+                            Text(
+                                text = preset,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (picked) hero.primaryForeground else hero.foreground,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+                HeroInput(
+                    value = bank,
+                    onValueChange = { bank = it },
+                    label = "Другой банк",
+                    placeholder = "Например, Т-Банк или Сбер",
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (initialPhone.isNotBlank() || initialBank.isNotBlank()) {
+                    HeroButton(
+                        onClick = { onSave(null, null) },
+                        color = HeroColor.DANGER,
+                        variant = HeroButtonVariant.BORDERED,
+                        height = 48.dp,
+                    ) {
+                        Text("Очистить")
+                    }
+                }
+                HeroButton(
+                    onClick = { onSave(phone.trim().ifEmpty { null }, bank.trim().ifEmpty { null }) },
+                    color = HeroColor.PRIMARY,
+                    variant = HeroButtonVariant.SOLID,
+                    height = 48.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Сохранить", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
             }
             Spacer(modifier = Modifier.height(10.dp))
         }

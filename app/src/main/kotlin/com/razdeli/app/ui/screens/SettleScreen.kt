@@ -26,8 +26,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,11 +83,13 @@ import java.util.Locale
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettleScreen(
+    myMemberId: String? = null,
     groupState: GroupState?,
     balanceSummary: BalanceSummary?,
     initialRoundTo10: Boolean = false,
     onBack: () -> Unit,
     onRecordTransfer: (fromId: String, toId: String, amountMinor: Long) -> Unit,
+    onUpdateMemberSbp: (memberId: String, phone: String?, bank: String?) -> Unit = { _, _, _ -> },
     onCopyToast: (String) -> Unit = {},
 ) {
     val hero = HeroTheme.colors
@@ -95,7 +99,14 @@ fun SettleScreen(
     val summary = balanceSummary ?: return
     val transfers = summary.minimalTransfers
     val settlements = state.settlements.values.sortedByDescending { it.settledAtMs }
+    val allMembers = remember(state.members, myMemberId) {
+        state.members.values.sortedWith(
+            compareByDescending<com.razdeli.domain.crdt.MemberState> { it.memberId == myMemberId }
+                .thenBy { it.displayName.lowercase() }
+        )
+    }
     var roundTo10 by remember(initialRoundTo10) { mutableStateOf(initialRoundTo10) }
+    var sbpEditingMemberId by remember { mutableStateOf<String?>(null) }
 
     // Праздничный микро-импульс, когда все долги закрыты
     var prevTransfersCount by remember { mutableIntStateOf(transfers.size) }
@@ -311,7 +322,7 @@ fun SettleScreen(
                                     )
                                 }
 
-                                // Блок СБП-реквизитов получателя (если заполнены в профиле)
+                                // Блок СБП-реквизитов получателя (либо быстрый ввод прямо отсюда)
                                 if (sbpBadge != null) {
                                     Surface(
                                         shape = RoundedCornerShape(14.dp),
@@ -352,6 +363,50 @@ fun SettleScreen(
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = hero.foregroundMuted,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    val isMe = transfer.toMemberId == myMemberId
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = hero.content2.copy(alpha = 0.7f),
+                                        border = BorderStroke(1.dp, hero.divider),
+                                        onClick = { sbpEditingMemberId = transfer.toMemberId },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Add,
+                                                    contentDescription = null,
+                                                    tint = hero.foregroundMuted,
+                                                    modifier = Modifier.size(16.dp),
+                                                )
+                                                Text(
+                                                    text = if (isMe) {
+                                                        "Указать мои реквизиты СБП"
+                                                    } else {
+                                                        "Реквизиты $toName не указаны"
+                                                    },
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = hero.foregroundMuted,
+                                                )
+                                            }
+                                            Text(
+                                                text = "Добавить",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = hero.foreground,
                                             )
                                         }
                                     }
@@ -430,6 +485,104 @@ fun SettleScreen(
                     }
                 }
 
+                // Всегда доступный справочник реквизитов СБП всех участников комнаты
+                if (allMembers.isNotEmpty()) {
+                    item(key = "members_sbp_directory") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Реквизиты участников (СБП)",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foregroundMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                            HeroCard(contentPadding = PaddingValues(0.dp)) {
+                                allMembers.forEachIndexed { idx, member ->
+                                    val spec = remember(member.avatarColorHex) { AvatarSpec.parse(member.avatarColorHex) }
+                                    val badge = spec.formatSbpBadge()
+                                    val isMe = member.memberId == myMemberId
+                                    Surface(
+                                        color = androidx.compose.ui.graphics.Color.Transparent,
+                                        onClick = {
+                                            if (badge != null) {
+                                                val toCopy = spec.sbpPhone?.ifBlank { null } ?: badge
+                                                copyToClipboard("СБП ${member.displayName}", toCopy, "Скопировали СБП (${member.displayName})")
+                                            } else {
+                                                sbpEditingMemberId = member.memberId
+                                            }
+                                        },
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                MemberAvatar(
+                                                    name = member.displayName,
+                                                    colorHex = member.avatarColorHex,
+                                                    size = 36.dp,
+                                                    memberId = member.memberId,
+                                                )
+                                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                    Text(
+                                                        text = if (isMe) "${member.displayName} (вы)" else member.displayName,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = hero.foreground,
+                                                    )
+                                                    Text(
+                                                        text = badge ?: "Реквизиты СБП не указаны",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = if (badge != null) hero.success else hero.foregroundMuted,
+                                                    )
+                                                }
+                                            }
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                if (badge != null) {
+                                                    HeroIconButton(
+                                                        icon = Icons.Rounded.ContentCopy,
+                                                        contentDescription = "Скопировать СБП",
+                                                        onClick = {
+                                                            val toCopy = spec.sbpPhone?.ifBlank { null } ?: badge
+                                                            copyToClipboard("СБП ${member.displayName}", toCopy, "Скопировали СБП (${member.displayName})")
+                                                        },
+                                                        size = 34.dp,
+                                                        iconSize = 16.dp,
+                                                        variant = HeroButtonVariant.FLAT,
+                                                        shape = CircleShape,
+                                                    )
+                                                }
+                                                HeroIconButton(
+                                                    icon = if (badge != null) Icons.Rounded.Edit else Icons.Rounded.Add,
+                                                    contentDescription = "Изменить реквизиты",
+                                                    onClick = { sbpEditingMemberId = member.memberId },
+                                                    size = 34.dp,
+                                                    iconSize = 16.dp,
+                                                    variant = HeroButtonVariant.FLAT,
+                                                    shape = CircleShape,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (idx < allMembers.lastIndex) {
+                                        HorizontalDivider(color = hero.divider, modifier = Modifier.padding(horizontal = 14.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 if (settlements.isNotEmpty()) {
                     item(key = "settlements_history") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -474,5 +627,27 @@ fun SettleScreen(
         }
 
         CelebrationPulseOverlay(triggerKey = celebrationKey)
+    }
+
+    val editingId = sbpEditingMemberId
+    val editingMember = editingId?.let { state.members[it] }
+    if (editingId != null && editingMember != null) {
+        val editingSpec = remember(editingMember.avatarColorHex) { AvatarSpec.parse(editingMember.avatarColorHex) }
+        val isMe = editingId == myMemberId
+        SbpEditorSheet(
+            title = if (isMe) "Мои реквизиты СБП" else "СБП: ${editingMember.displayName}",
+            subtitle = if (isMe) {
+                "Синхронизируются во всех комнатах и сразу появятся у друзей в расчётах."
+            } else {
+                "Реквизиты сохранятся в этой комнате и будут видны всем участникам."
+            },
+            initialPhone = editingSpec.sbpPhone.orEmpty(),
+            initialBank = editingSpec.sbpBank.orEmpty(),
+            onDismiss = { sbpEditingMemberId = null },
+            onSave = { phone, bank ->
+                onUpdateMemberSbp(editingId, phone, bank)
+                sbpEditingMemberId = null
+            },
+        )
     }
 }

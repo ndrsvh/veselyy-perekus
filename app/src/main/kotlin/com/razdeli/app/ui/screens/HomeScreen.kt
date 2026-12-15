@@ -892,7 +892,7 @@ fun HomeScreen(
         )
     }
 
-    val memberToEdit = editingMember
+    val memberToEdit = editingMember?.let { snap -> groupState?.members?.get(snap.memberId) ?: snap }
     if (memberToEdit != null) {
         AvatarEditorSheet(
             title = if (memberToEdit.memberId == profile?.memberId) "Мой профиль" else "Участник",

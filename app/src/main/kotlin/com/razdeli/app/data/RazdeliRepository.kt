@@ -285,10 +285,38 @@ class RazdeliRepository(
         return removedReceiptIds
     }
 
+    /**
+     * Обновляет локальный профиль пользователя и рассылает MemberUpserted во ВСЕ комнаты,
+     * чтобы аватарка (фото/эмодзи/цвет), имя и СБП-реквизиты синхронизировались везде.
+     */
+    fun updateMyProfileAcrossAllGroups(displayName: String, avatarColorHex: String) {
+        val clean = displayName.trim()
+        if (clean.isEmpty()) return
+        val updated = createOrUpdateProfile(clean, avatarColorHex)
+        val groupIds = getAllGroupIds()
+        for (gid in groupIds) {
+            val ev = buildSignedEvent(
+                gid,
+                updated,
+                EventPayload.MemberUpserted(
+                    memberId = updated.memberId,
+                    displayName = updated.displayName,
+                    avatarColorHex = updated.avatarColorHex,
+                    publicKeyDer = updated.publicKeyDer,
+                ),
+            )
+            appendEventsInternal(gid, listOf(ev), notifySync = true)
+        }
+    }
+
     fun updateMember(groupId: String, memberId: String, displayName: String, avatarColorHex: String) {
         val me = _profile.value ?: return
         val clean = displayName.trim()
         if (clean.isEmpty()) return
+        if (memberId == me.memberId) {
+            updateMyProfileAcrossAllGroups(clean, avatarColorHex)
+            return
+        }
         val existingPubKey = _activeGroupState.value?.members?.get(memberId)?.publicKeyDer ?: ByteArray(0)
         val ev = buildSignedEvent(
             groupId,
@@ -301,9 +329,42 @@ class RazdeliRepository(
             ),
         )
         appendEventsInternal(groupId, listOf(ev), notifySync = true)
+    }
+
+    /** Обновляет только СБП-реквизиты участника, сохраняя его цвет, эмодзи и фото-аватарку. */
+    fun updateMemberSbp(groupId: String?, memberId: String, phone: String?, bank: String?) {
+        val me = _profile.value ?: return
+        val cleanPhone = phone?.trim()?.ifEmpty { null }
+        val cleanBank = bank?.trim()?.ifEmpty { null }
         if (memberId == me.memberId) {
-            createOrUpdateProfile(clean, avatarColorHex)
+            val currentSpec = AvatarSpec.parse(me.avatarColorHex)
+            val encoded = currentSpec.copy(sbpPhone = cleanPhone, sbpBank = cleanBank).encode()
+            updateMyProfileAcrossAllGroups(me.displayName, encoded)
+            return
         }
+        val gid = groupId ?: return
+        val member = _activeGroupState.value?.members?.get(memberId) ?: return
+        val currentSpec = AvatarSpec.parse(member.avatarColorHex)
+        val encoded = currentSpec.copy(sbpPhone = cleanPhone, sbpBank = cleanBank).encode()
+        updateMember(gid, memberId, member.displayName, encoded)
+    }
+
+    /** Обновляет только синхронизируемую фото-аватарку участника (Base64 миниатюры или null при удалении). */
+    fun updateMemberPhotoBase64(groupId: String?, memberId: String, photoBase64: String?) {
+        val me = _profile.value ?: return
+        if (memberId == me.memberId) {
+            val currentSpec = AvatarSpec.parse(me.avatarColorHex)
+            if (currentSpec.photoBase64 == photoBase64) return
+            val encoded = currentSpec.copy(photoBase64 = photoBase64).encode()
+            updateMyProfileAcrossAllGroups(me.displayName, encoded)
+            return
+        }
+        val gid = groupId ?: return
+        val member = _activeGroupState.value?.members?.get(memberId) ?: return
+        val currentSpec = AvatarSpec.parse(member.avatarColorHex)
+        if (currentSpec.photoBase64 == photoBase64) return
+        val encoded = currentSpec.copy(photoBase64 = photoBase64).encode()
+        updateMember(gid, memberId, member.displayName, encoded)
     }
 
     fun applyHabitPredictions(groupId: String, receiptId: String): Int {
@@ -854,7 +915,8 @@ class RazdeliRepository(
         }
         val me = _profile.value ?: return
         val state = GroupStateReducer.reduce(groupId, groupEventsCache[groupId].orEmpty())
-        if (me.memberId !in state.members) {
+        val existing = state.members[me.memberId]
+        if (existing == null || existing.displayName != me.displayName || existing.avatarColorHex != me.avatarColorHex) {
             val joinEv = buildSignedEvent(
                 groupId,
                 me,
