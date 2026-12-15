@@ -106,8 +106,12 @@ import java.util.UUID
 private data class DraftLine(
     val id: String = UUID.randomUUID().toString(),
     val name: String = "",
+    val quantityMillis: Int = 1000,
     val rublesText: String = "",
-)
+) {
+    val discreteUnits: Int
+        get() = if (quantityMillis >= 2000 && quantityMillis % 1000 == 0) quantityMillis / 1000 else 1
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -165,7 +169,14 @@ fun AddReceiptScreen(
         mutableStateListOf<DraftLine>().apply {
             if (editingReceipt != null && editingReceipt.items.isNotEmpty()) {
                 editingReceipt.items.forEach { item ->
-                    add(DraftLine(id = item.itemId, name = item.name, rublesText = minorToEditText(item.totalMinor)))
+                    add(
+                        DraftLine(
+                            id = item.itemId,
+                            name = item.name,
+                            quantityMillis = item.quantityMillis,
+                            rublesText = minorToEditText(item.totalMinor),
+                        )
+                    )
                 }
             } else {
                 add(DraftLine())
@@ -207,7 +218,12 @@ fun AddReceiptScreen(
             if (outcome.parsed.items.isNotEmpty()) {
                 lines.clear()
                 outcome.parsed.items.forEach { it ->
-                    lines += DraftLine(id = it.itemId, name = it.name, rublesText = minorToEditText(it.totalMinor))
+                    lines += DraftLine(
+                        id = it.itemId,
+                        name = it.name,
+                        quantityMillis = it.quantityMillis,
+                        rublesText = minorToEditText(it.totalMinor),
+                    )
                 }
             }
             val firstAdj = outcome.parsed.adjustments.firstOrNull()
@@ -264,7 +280,7 @@ fun AddReceiptScreen(
                 ReceiptItemData(
                     itemId = l.id,
                     name = l.name.trim(),
-                    quantityMillis = 1000,
+                    quantityMillis = l.quantityMillis.coerceAtLeast(1),
                     totalMinor = minor,
                 )
             } else {
@@ -548,11 +564,11 @@ fun AddReceiptScreen(
                                     scanStatusNote = "Демо-чек с контрольной суммой QR ФНС"
                                     lines.clear()
                                     lines += listOf(
-                                        DraftLine(name = "Хинкали с говядиной 6 шт", rublesText = "720"),
-                                        DraftLine(name = "Хачапури по-аджарски", rublesText = "590"),
-                                        DraftLine(name = "Салат с томатами и сыром", rublesText = "480"),
-                                        DraftLine(name = "Шашлык из курицы", rublesText = "690"),
-                                        DraftLine(name = "Лимонад тархун 1 л", rublesText = "420"),
+                                        DraftLine(name = "Хинкали с говядиной", quantityMillis = 6000, rublesText = "720"),
+                                        DraftLine(name = "Хачапури по-аджарски", quantityMillis = 1000, rublesText = "590"),
+                                        DraftLine(name = "Салат с томатами и сыром", quantityMillis = 1000, rublesText = "480"),
+                                        DraftLine(name = "Шашлык из курицы", quantityMillis = 2000, rublesText = "690"),
+                                        DraftLine(name = "Лимонад тархун 0,5 л", quantityMillis = 2000, rublesText = "420"),
                                     )
                                     adjTitle = "Сервисный сбор"
                                     adjRublesText = "170"
@@ -586,7 +602,7 @@ fun AddReceiptScreen(
                                     val draftItems = lines.mapNotNull { l ->
                                         val minor = parseRublesToMinor(l.rublesText)
                                         if (l.name.isNotBlank() && minor > 0L) {
-                                            ReceiptItemData(l.id, l.name, 1000, minor)
+                                            ReceiptItemData(l.id, l.name, l.quantityMillis.coerceAtLeast(1), minor)
                                         } else null
                                     }
                                     val draftAdjs = if (adjMinor != 0L) {
@@ -838,36 +854,109 @@ fun AddReceiptScreen(
                                 }
 
                                 lines.forEachIndexed { idx, line ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    val lineMinor = parseRublesToMinor(line.rublesText)
+                                    val qty = line.discreteUnits
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(hero.content2.copy(alpha = 0.55f))
+                                            .border(1.dp, hero.divider, RoundedCornerShape(16.dp))
+                                            .padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        HeroInput(
-                                            value = line.name,
-                                            onValueChange = { lines[idx] = line.copy(name = it) },
-                                            placeholder = "Блюдо или товар",
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        HeroInput(
-                                            value = line.rublesText,
-                                            onValueChange = { lines[idx] = line.copy(rublesText = it) },
-                                            placeholder = "0 ₽",
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            textAlign = TextAlign.End,
-                                            modifier = Modifier.width(92.dp),
-                                        )
-                                        HeroIconButton(
-                                            icon = Icons.Rounded.Close,
-                                            contentDescription = "Удалить позицию",
-                                            onClick = {
-                                                if (lines.size > 1) lines.removeAt(idx)
-                                            },
-                                            variant = HeroButtonVariant.FLAT,
-                                            size = 40.dp,
-                                            iconSize = 16.dp,
-                                            enabled = lines.size > 1,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            HeroInput(
+                                                value = line.name,
+                                                onValueChange = { lines[idx] = line.copy(name = it) },
+                                                placeholder = "Блюдо или товар",
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            HeroIconButton(
+                                                icon = Icons.Rounded.Close,
+                                                contentDescription = "Удалить позицию",
+                                                onClick = {
+                                                    if (lines.size > 1) lines.removeAt(idx)
+                                                },
+                                                variant = HeroButtonVariant.FLAT,
+                                                size = 38.dp,
+                                                iconSize = 16.dp,
+                                                shape = CircleShape,
+                                                enabled = lines.size > 1,
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            // Степпер количества (1 шт, 2 шт, 3 шт...)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            ) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = hero.content1,
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, hero.dividerStrong),
+                                                    onClick = {
+                                                        val nextQty = (qty - 1).coerceAtLeast(1)
+                                                        lines[idx] = line.copy(quantityMillis = nextQty * 1000)
+                                                    },
+                                                    modifier = Modifier.size(32.dp),
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text("−", fontWeight = FontWeight.Bold, color = hero.foreground)
+                                                    }
+                                                }
+                                                Text(
+                                                    text = "$qty шт",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = hero.foreground,
+                                                    modifier = Modifier.width(46.dp),
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = hero.content1,
+                                                    border = androidx.compose.foundation.BorderStroke(1.dp, hero.dividerStrong),
+                                                    onClick = {
+                                                        val nextQty = (qty + 1).coerceAtMost(50)
+                                                        lines[idx] = line.copy(quantityMillis = nextQty * 1000)
+                                                    },
+                                                    modifier = Modifier.size(32.dp),
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text("+", fontWeight = FontWeight.Bold, color = hero.foreground)
+                                                    }
+                                                }
+                                                if (qty > 1 && lineMinor > 0L) {
+                                                    val unitMinor = (lineMinor + qty / 2L) / qty
+                                                    Text(
+                                                        text = "${MoneyMath.formatRubles(unitMinor)}/шт",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                        color = hero.foregroundMuted,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(start = 2.dp),
+                                                    )
+                                                }
+                                            }
+
+                                            HeroInput(
+                                                value = line.rublesText,
+                                                onValueChange = { lines[idx] = line.copy(rublesText = it) },
+                                                placeholder = "0 ₽",
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                textAlign = TextAlign.End,
+                                                modifier = Modifier.width(104.dp),
+                                            )
+                                        }
                                     }
                                 }
 

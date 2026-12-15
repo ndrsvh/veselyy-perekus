@@ -12,6 +12,8 @@ data class ReceiptBreakdown(
     val unassignedItemIds: List<String>,
     val itemSharesMinor: Map<String, Map<String, Long>>,
     val memberConsumedMinor: Map<String, Long>,
+    /** Для позиций с количеством > 1 шт: сколько штук ещё не разобрано (если > 0). */
+    val remainingUnitsByItemId: Map<String, Int> = emptyMap(),
 ) {
     val isFullyAssigned: Boolean get() = unassignedItemIds.isEmpty()
 }
@@ -31,10 +33,13 @@ data class BalanceSummary(
 
 object BalanceCalculator {
 
+    private const val UNASSIGNED_BUCKET_KEY = "__razdeli_unassigned_units__"
+
     fun calculateReceiptBreakdown(receipt: ReceiptState): ReceiptBreakdown {
         val consumed = LinkedHashMap<String, Long>()
         val itemSharesMinor = LinkedHashMap<String, Map<String, Long>>()
         val unassigned = mutableListOf<String>()
+        val remainingUnits = LinkedHashMap<String, Int>()
 
         for (item in receipt.items) {
             val weights = receipt.sharesByItemId[item.itemId]
@@ -42,17 +47,39 @@ object BalanceCalculator {
                 .filterValues { it > 0 }
                 .mapValues { it.value.toLong() }
 
+            val discreteUnits = item.discreteUnits
+            val claimedUnits = weights.values.sum()
+
             if (weights.isEmpty()) {
                 unassigned += item.itemId
+                if (discreteUnits > 1) {
+                    remainingUnits[item.itemId] = discreteUnits
+                }
                 itemSharesMinor[item.itemId] = emptyMap()
                 continue
             }
 
-            val split = MoneyMath.splitByWeights(
-                totalMinor = item.totalMinor,
-                weights = weights,
-                salt = "${receipt.receiptId}:${item.itemId}",
-            )
+            val split: Map<String, Long> = if (discreteUnits > 1 && claimedUnits < discreteUnits) {
+                val left = (discreteUnits - claimedUnits).toInt()
+                remainingUnits[item.itemId] = left
+                unassigned += item.itemId
+
+                val weightedWithRemainder = LinkedHashMap<String, Long>(weights.size + 1)
+                weightedWithRemainder.putAll(weights)
+                weightedWithRemainder[UNASSIGNED_BUCKET_KEY] = left.toLong()
+                MoneyMath.splitByWeights(
+                    totalMinor = item.totalMinor,
+                    weights = weightedWithRemainder,
+                    salt = "${receipt.receiptId}:${item.itemId}",
+                ).filterKeys { it != UNASSIGNED_BUCKET_KEY }
+            } else {
+                MoneyMath.splitByWeights(
+                    totalMinor = item.totalMinor,
+                    weights = weights,
+                    salt = "${receipt.receiptId}:${item.itemId}",
+                )
+            }
+
             itemSharesMinor[item.itemId] = split
             for ((memberId, minor) in split) {
                 consumed[memberId] = (consumed[memberId] ?: 0L) + minor
@@ -85,6 +112,7 @@ object BalanceCalculator {
             unassignedItemIds = unassigned,
             itemSharesMinor = itemSharesMinor,
             memberConsumedMinor = consumed,
+            remainingUnitsByItemId = remainingUnits,
         )
     }
 

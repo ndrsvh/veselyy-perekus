@@ -366,10 +366,31 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onSplitSingleItemEvenly = { itemId ->
                         viewModel.splitSingleItemEvenly(current.receiptId, itemId)
                     },
+                    onClearItemShares = { itemId ->
+                        viewModel.clearItemShares(current.receiptId, itemId)
+                    },
                     onAdjustShare = { itemId, memberId, delta ->
                         viewModel.adjustShare(current.receiptId, itemId, memberId, delta)
                     },
                     onSplitUnassigned = { viewModel.splitUnassigned(current.receiptId) },
+                    onUpdateReceiptMeta = { merchant, paidBy ->
+                        viewModel.updateReceiptMeta(current.receiptId, merchant, paidBy)
+                    },
+                    onUpsertItem = { itemId, name, qtyMillis, totalMinor ->
+                        viewModel.upsertReceiptItem(current.receiptId, itemId, name, qtyMillis, totalMinor)
+                    },
+                    onDeleteItem = { itemId ->
+                        viewModel.deleteReceiptItem(current.receiptId, itemId)
+                    },
+                    onExplodeItem = { itemId ->
+                        viewModel.explodeReceiptItem(current.receiptId, itemId)
+                    },
+                    onUpsertAdjustment = { adjId, title, kind, amountMinor ->
+                        viewModel.upsertReceiptAdjustment(current.receiptId, adjId, title, kind, amountMinor)
+                    },
+                    onDeleteAdjustment = { adjId ->
+                        viewModel.deleteReceiptAdjustment(current.receiptId, adjId)
+                    },
                     onToggleAdjustmentMode = { adjId -> viewModel.toggleAdjustmentMode(current.receiptId, adjId) },
                     onOpenSyncHost = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
                     onOpenSyncGuest = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },

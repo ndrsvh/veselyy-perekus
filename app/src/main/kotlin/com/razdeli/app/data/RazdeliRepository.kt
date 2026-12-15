@@ -361,10 +361,40 @@ class RazdeliRepository(
     fun splitSingleItemEvenly(groupId: String, receiptId: String, itemId: String) {
         val me = _profile.value ?: return
         val state = _activeGroupState.value ?: return
+        val receipt = state.receipts[receiptId] ?: return
+        val item = receipt.items.firstOrNull { it.itemId == itemId } ?: return
         val present = _presentMemberIds.value.ifEmpty { state.members.keys }
         if (present.isEmpty()) return
-        val newEvents = present.map { memberId ->
-            buildSignedEvent(groupId, me, EventPayload.ItemShareSet(receiptId, itemId, memberId, 1))
+
+        val currentShares = receipt.sharesByItemId[itemId].orEmpty().filterValues { it > 0 }
+        val units = item.discreteUnits
+        val claimed = currentShares.values.sum()
+
+        // Если у позиции с кол-вом > 1 часть уже забрали, делим именно свободный остаток поровну среди присутствующих
+        val newEvents = if (units > 1 && claimed in 1 until units) {
+            buildRemainingEvenSplitEvents(groupId, me, receiptId, itemId, currentShares, units - claimed, present)
+        } else {
+            val weightPerMember = if (present.size == 1 && units > 1) units else 1
+            val clearMissing = currentShares.keys.filter { it !in present }.map { uid ->
+                buildSignedEvent(groupId, me, EventPayload.ItemShareSet(receiptId, itemId, uid, 0))
+            }
+            val assignPresent = present.map { memberId ->
+                buildSignedEvent(groupId, me, EventPayload.ItemShareSet(receiptId, itemId, memberId, weightPerMember))
+            }
+            clearMissing + assignPresent
+        }
+        if (newEvents.isNotEmpty()) {
+            appendEventsInternal(groupId, newEvents, notifySync = true)
+        }
+    }
+
+    fun clearItemShares(groupId: String, receiptId: String, itemId: String) {
+        val me = _profile.value ?: return
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        val currentShares = receipt.sharesByItemId[itemId].orEmpty().filterValues { it > 0 }
+        if (currentShares.isEmpty()) return
+        val newEvents = currentShares.keys.map { uid ->
+            buildSignedEvent(groupId, me, EventPayload.ItemShareSet(receiptId, itemId, uid, 0))
         }
         appendEventsInternal(groupId, newEvents, notifySync = true)
     }
@@ -379,22 +409,266 @@ class RazdeliRepository(
         val newEvents = mutableListOf<GroupEvent>()
         var itemsSplit = 0
         for (item in receipt.items) {
-            val active = receipt.sharesByItemId[item.itemId].orEmpty().any { it.value > 0 }
-            if (!active) {
+            val currentShares = receipt.sharesByItemId[item.itemId].orEmpty().filterValues { it > 0 }
+            val units = item.discreteUnits
+            val claimed = currentShares.values.sum()
+            if (currentShares.isEmpty()) {
                 itemsSplit++
+                val weightPerMember = if (present.size == 1 && units > 1) units else 1
                 for (memberId in present) {
                     newEvents += buildSignedEvent(
                         groupId,
                         me,
-                        EventPayload.ItemShareSet(receiptId, item.itemId, memberId, 1),
+                        EventPayload.ItemShareSet(receiptId, item.itemId, memberId, weightPerMember),
                     )
                 }
+            } else if (units > 1 && claimed in 1 until units) {
+                itemsSplit++
+                newEvents += buildRemainingEvenSplitEvents(
+                    groupId, me, receiptId, item.itemId, currentShares, units - claimed, present,
+                )
             }
         }
         if (newEvents.isNotEmpty()) {
             appendEventsInternal(groupId, newEvents, notifySync = true)
         }
         return itemsSplit
+    }
+
+    private fun buildRemainingEvenSplitEvents(
+        groupId: String,
+        me: LocalProfile,
+        receiptId: String,
+        itemId: String,
+        currentShares: Map<String, Int>,
+        remainingUnits: Int,
+        present: Set<String>,
+    ): List<GroupEvent> {
+        val poolSize = present.size
+        val allMembers = (currentShares.keys + present).toSet()
+        val rawWeights = LinkedHashMap<String, Int>()
+        for (uid in allMembers) {
+            val base = (currentShares[uid] ?: 0) * poolSize
+            val extra = if (uid in present) remainingUnits else 0
+            rawWeights[uid] = base + extra
+        }
+        val g = rawWeights.values.filter { it > 0 }.fold(0) { acc, v -> gcdInt(acc, v) }.coerceAtLeast(1)
+        val reduced = rawWeights.mapValues { (_, v) -> v / g }
+        // Гарантируем, что сумма весов >= units (если после сокращения стала меньше, домножаем обратно)
+        val unitsTotal = currentShares.values.sum() + remainingUnits
+        val finalWeights = if (reduced.values.sum() < unitsTotal) rawWeights else reduced
+        return finalWeights.map { (uid, w) ->
+            buildSignedEvent(groupId, me, EventPayload.ItemShareSet(receiptId, itemId, uid, w))
+        }
+    }
+
+    private fun gcdInt(a: Int, b: Int): Int {
+        var x = kotlin.math.abs(a)
+        var y = kotlin.math.abs(b)
+        while (y != 0) {
+            val t = x % y
+            x = y
+            y = t
+        }
+        return x
+    }
+
+    fun updateReceiptMeta(
+        groupId: String,
+        receiptId: String,
+        merchantName: String,
+        paidByMemberId: String,
+    ) {
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        updateReceipt(
+            groupId = groupId,
+            receiptId = receiptId,
+            paidByMemberId = paidByMemberId,
+            merchantName = merchantName,
+            items = receipt.items,
+            adjustments = receipt.adjustments,
+        )
+    }
+
+    fun upsertReceiptItem(
+        groupId: String,
+        receiptId: String,
+        itemId: String?,
+        name: String,
+        quantityMillis: Int,
+        totalMinor: Long,
+    ) {
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        val cleanName = name.trim()
+        if (cleanName.isEmpty() || totalMinor <= 0L) return
+        val safeQty = quantityMillis.coerceAtLeast(1)
+        val updatedItems = if (itemId != null && receipt.items.any { it.itemId == itemId }) {
+            receipt.items.map { item ->
+                if (item.itemId == itemId) {
+                    item.copy(name = cleanName, quantityMillis = safeQty, totalMinor = totalMinor)
+                } else item
+            }
+        } else {
+            receipt.items + ReceiptItemData(
+                itemId = UUID.randomUUID().toString(),
+                name = cleanName,
+                quantityMillis = safeQty,
+                totalMinor = totalMinor,
+            )
+        }
+        updateReceipt(
+            groupId = groupId,
+            receiptId = receiptId,
+            paidByMemberId = receipt.paidByMemberId,
+            merchantName = receipt.merchantName,
+            items = updatedItems,
+            adjustments = receipt.adjustments,
+        )
+    }
+
+    fun deleteReceiptItem(groupId: String, receiptId: String, itemId: String) {
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        val updatedItems = receipt.items.filterNot { it.itemId == itemId }
+        updateReceipt(
+            groupId = groupId,
+            receiptId = receiptId,
+            paidByMemberId = receipt.paidByMemberId,
+            merchantName = receipt.merchantName,
+            items = updatedItems,
+            adjustments = receipt.adjustments,
+        )
+    }
+
+    /**
+     * Разбивает многоштучную позицию (например, `Соус Сырный ×2 = 118 ₽`) на `N` отдельных строк по 1 шт,
+     * с точным распределением копеек без потери и переносом уже отмеченных штук на первые строки.
+     */
+    fun explodeReceiptItem(groupId: String, receiptId: String, itemId: String): Int {
+        val me = _profile.value ?: return 0
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return 0
+        val idx = receipt.items.indexOfFirst { it.itemId == itemId }
+        if (idx < 0) return 0
+        val item = receipt.items[idx]
+        val units = item.discreteUnits
+        if (units !in 2..12) return 0
+
+        val slotWeights = (0 until units).associate { i -> "slot_$i" to 1L }
+        val slotMinors = com.razdeli.domain.money.MoneyMath.splitByWeights(
+            totalMinor = item.totalMinor,
+            weights = slotWeights,
+            salt = "${receipt.receiptId}:explode:${item.itemId}",
+        )
+
+        val newItems = (0 until units).map { i ->
+            ReceiptItemData(
+                itemId = UUID.randomUUID().toString(),
+                name = item.name,
+                quantityMillis = 1000,
+                totalMinor = slotMinors["slot_$i"] ?: item.unitPriceMinor,
+            )
+        }
+
+        val updatedList = receipt.items.toMutableList().apply {
+            removeAt(idx)
+            addAll(idx, newItems)
+        }
+
+        val events = mutableListOf<GroupEvent>()
+        events += buildSignedEvent(
+            groupId,
+            me,
+            EventPayload.ReceiptUpserted(
+                receiptId = receipt.receiptId,
+                paidByMemberId = receipt.paidByMemberId,
+                merchantName = receipt.merchantName,
+                purchasedAtMs = receipt.purchasedAtMs,
+                items = updatedList,
+                adjustments = receipt.adjustments,
+            ),
+        )
+
+        // Переносим уже отмеченные штуки (если их сумма <= units) на первые созданные строки
+        val existingShares = receipt.sharesByItemId[itemId].orEmpty().filterValues { it > 0 }
+        val totalClaimed = existingShares.values.sum()
+        if (totalClaimed in 1..units) {
+            var cursor = 0
+            for ((uid, w) in existingShares) {
+                repeat(w) {
+                    if (cursor < newItems.size) {
+                        events += buildSignedEvent(
+                            groupId,
+                            me,
+                            EventPayload.ItemShareSet(receiptId, newItems[cursor].itemId, uid, 1),
+                        )
+                        cursor++
+                    }
+                }
+            }
+        }
+
+        appendEventsInternal(groupId, events, notifySync = true)
+        return units
+    }
+
+    fun upsertReceiptAdjustment(
+        groupId: String,
+        receiptId: String,
+        adjustmentId: String?,
+        title: String,
+        kind: com.razdeli.domain.crdt.AdjustmentKind,
+        amountMinor: Long,
+    ) {
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        if (amountMinor == 0L) return
+        val signedMinor = if (kind == com.razdeli.domain.crdt.AdjustmentKind.DISCOUNT) {
+            -kotlin.math.abs(amountMinor)
+        } else {
+            kotlin.math.abs(amountMinor)
+        }
+        val cleanTitle = title.trim().ifEmpty {
+            when (kind) {
+                com.razdeli.domain.crdt.AdjustmentKind.DELIVERY -> "Доставка"
+                com.razdeli.domain.crdt.AdjustmentKind.TIP -> "Чаевые"
+                com.razdeli.domain.crdt.AdjustmentKind.SERVICE_FEE -> "Сервисный сбор"
+                com.razdeli.domain.crdt.AdjustmentKind.DISCOUNT -> "Скидка"
+            }
+        }
+        val updatedAdjustments = if (adjustmentId != null && receipt.adjustments.any { it.adjustmentId == adjustmentId }) {
+            receipt.adjustments.map { adj ->
+                if (adj.adjustmentId == adjustmentId) {
+                    adj.copy(title = cleanTitle, kind = kind, amountMinor = signedMinor)
+                } else adj
+            }
+        } else {
+            receipt.adjustments + ReceiptAdjustmentData(
+                adjustmentId = UUID.randomUUID().toString(),
+                kind = kind,
+                title = cleanTitle,
+                amountMinor = signedMinor,
+                splitMode = SplitMode.PROPORTIONAL,
+            )
+        }
+        updateReceipt(
+            groupId = groupId,
+            receiptId = receiptId,
+            paidByMemberId = receipt.paidByMemberId,
+            merchantName = receipt.merchantName,
+            items = receipt.items,
+            adjustments = updatedAdjustments,
+        )
+    }
+
+    fun deleteReceiptAdjustment(groupId: String, receiptId: String, adjustmentId: String) {
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        val updatedAdjustments = receipt.adjustments.filterNot { it.adjustmentId == adjustmentId }
+        updateReceipt(
+            groupId = groupId,
+            receiptId = receiptId,
+            paidByMemberId = receipt.paidByMemberId,
+            merchantName = receipt.merchantName,
+            items = receipt.items,
+            adjustments = updatedAdjustments,
+        )
     }
 
     fun toggleAdjustmentMode(groupId: String, receiptId: String, adjustmentId: String) {

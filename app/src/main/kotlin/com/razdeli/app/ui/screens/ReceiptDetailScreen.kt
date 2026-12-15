@@ -12,9 +12,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,17 +40,22 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -63,8 +72,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -79,6 +90,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -92,15 +105,23 @@ import com.razdeli.app.ui.heroui.HeroChip
 import com.razdeli.app.ui.heroui.HeroChipVariant
 import com.razdeli.app.ui.heroui.HeroColor
 import com.razdeli.app.ui.heroui.HeroIconButton
+import com.razdeli.app.ui.heroui.HeroInput
 import com.razdeli.app.ui.heroui.HeroRadius
+import com.razdeli.app.ui.heroui.HeroTabs
 import com.razdeli.app.ui.heroui.HeroTheme
 import com.razdeli.domain.balance.BalanceSummary
 import com.razdeli.domain.balance.HabitPredictor
+import com.razdeli.domain.crdt.AdjustmentKind
 import com.razdeli.domain.crdt.GroupState
+import com.razdeli.domain.crdt.MemberState
+import com.razdeli.domain.crdt.ReceiptAdjustmentData
+import com.razdeli.domain.crdt.ReceiptItemData
 import com.razdeli.domain.crdt.SplitMode
 import com.razdeli.domain.money.MoneyMath
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ReceiptDetailScreen(
     receiptId: String,
@@ -118,8 +139,15 @@ fun ReceiptDetailScreen(
     onApplySmartHabits: () -> Unit = {},
     onToggleShareForMember: (itemId: String, memberId: String) -> Unit,
     onSplitSingleItemEvenly: (itemId: String) -> Unit,
+    onClearItemShares: (itemId: String) -> Unit = {},
     onAdjustShare: (itemId: String, memberId: String, delta: Int) -> Unit,
     onSplitUnassigned: () -> Unit,
+    onUpdateReceiptMeta: (merchantName: String, paidByMemberId: String) -> Unit = { _, _ -> },
+    onUpsertItem: (itemId: String?, name: String, quantityMillis: Int, totalMinor: Long) -> Unit = { _, _, _, _ -> },
+    onDeleteItem: (itemId: String) -> Unit = {},
+    onExplodeItem: (itemId: String) -> Unit = {},
+    onUpsertAdjustment: (adjustmentId: String?, title: String, kind: AdjustmentKind, amountMinor: Long) -> Unit = { _, _, _, _ -> },
+    onDeleteAdjustment: (adjustmentId: String) -> Unit = {},
     onToggleAdjustmentMode: (adjustmentId: String) -> Unit,
     onOpenSyncHost: () -> Unit,
     onOpenSyncGuest: () -> Unit,
@@ -130,35 +158,56 @@ fun ReceiptDetailScreen(
     val receipt = state.receipts[receiptId] ?: return
     val bd = balanceSummary?.receiptBreakdowns?.get(receiptId)
     val payerName = state.members[receipt.paidByMemberId]?.displayName ?: "Участник"
-    val unassignedCount = bd?.unassignedItemIds?.size ?: 0
-    val doneCount = receipt.items.size - unassignedCount
-    val progressRatio = if (receipt.items.isNotEmpty()) doneCount.toFloat() / receipt.items.size else 1f
-    val animatedProgress by animateFloatAsState(
-        targetValue = progressRatio,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
-        label = "receiptProgress",
-    )
-    val habitPredictions = remember(state, receipt, presentMemberIds, smartHabitsEnabled) {
-        if (smartHabitsEnabled) HabitPredictor.predictForReceipt(state, receipt, presentMemberIds) else emptyList()
+
+    val membersList = remember(state.members, myMemberId) {
+        state.members.values.sortedWith(
+            compareByDescending<MemberState> { it.memberId == myMemberId }.thenBy { it.displayName }
+        )
     }
+
+    var activeMarkerId by remember(receiptId, myMemberId, membersList) {
+        mutableStateOf(
+            if (myMemberId != null && state.members.containsKey(myMemberId)) myMemberId
+            else membersList.firstOrNull()?.memberId.orEmpty()
+        )
+    }
+    val activeMarker = state.members[activeMarkerId]
 
     var showMoreMenu by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var showReceiptMetaSheet by remember { mutableStateOf(false) }
+    var showAddItemSheet by remember { mutableStateOf(false) }
+    var editingAdjustment by remember { mutableStateOf<ReceiptAdjustmentData?>(null) }
+    var showAddAdjustmentSheet by remember { mutableStateOf(false) }
     var photoBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    val membersList = remember(state.members) { state.members.values.toList() }
-    var activeMarkerId by remember(myMemberId, membersList) {
-        mutableStateOf(myMemberId ?: membersList.firstOrNull()?.memberId.orEmpty())
-    }
-    val activeMarker = state.members[activeMarkerId]
-    val activeMarkerTotal = bd?.memberConsumedMinor?.get(activeMarkerId) ?: 0L
+    // Универсальная шторка позиции: (itemId, начальная вкладка: 0 = Кто ел, 1 = Позиция)
+    var manageItemId by remember { mutableStateOf<String?>(null) }
+    var manageItemInitialTab by remember { mutableIntStateOf(0) }
+
+    val activeTotalMinor = bd?.memberConsumedMinor?.get(activeMarkerId) ?: 0L
     val animatedActiveTotal by animateFloatAsState(
-        targetValue = activeMarkerTotal.toFloat(),
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
-        label = "activeShareRoll",
+        targetValue = activeTotalMinor.toFloat(),
+        animationSpec = tween(260),
+        label = "activeShareTotal",
     )
 
-    var editWhoItemId by remember { mutableStateOf<String?>(null) }
+    val unassignedCount = bd?.unassignedItemIds?.size ?: 0
+    val doneCount = (receipt.items.size - unassignedCount).coerceAtLeast(0)
+    val targetProgress = if (receipt.items.isNotEmpty()) doneCount.toFloat() / receipt.items.size else 1f
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "receiptProgress",
+    )
+
+    val habitPredictions = remember(state, receipt, presentMemberIds, smartHabitsEnabled) {
+        if (smartHabitsEnabled) {
+            HabitPredictor.predictForReceipt(state, receipt, presentMemberIds)
+        } else {
+            emptyList()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -168,22 +217,42 @@ fun ReceiptDetailScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = {
-                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                        Text(
-                            text = receipt.merchantName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = hero.foreground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${MoneyMath.formatRubles(receipt.totalMinor)}, платил $payerName",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = hero.foregroundMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { showReceiptMetaSheet = true }
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
+                                Text(
+                                    text = receipt.merchantName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = hero.foreground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = "Настройки чека",
+                                    tint = hero.foregroundMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            Text(
+                                text = "${MoneyMath.formatRubles(receipt.totalMinor)}, платил $payerName",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = hero.foregroundMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -201,17 +270,17 @@ fun ReceiptDetailScreen(
                 actions = {
                     Surface(
                         shape = CircleShape,
-                        color = if (unassignedCount == 0) hero.successFlat else hero.content1,
-                        border = androidx.compose.foundation.BorderStroke(
+                        color = if (unassignedCount == 0 && receipt.items.isNotEmpty()) hero.successFlat else hero.content1,
+                        border = BorderStroke(
                             1.dp,
-                            if (unassignedCount == 0) hero.success.copy(alpha = 0.35f) else hero.divider,
+                            if (unassignedCount == 0 && receipt.items.isNotEmpty()) hero.success.copy(alpha = 0.35f) else hero.divider,
                         ),
                     ) {
                         Text(
-                            text = if (unassignedCount == 0) "Готово" else "$doneCount/${receipt.items.size}",
+                            text = if (unassignedCount == 0 && receipt.items.isNotEmpty()) "Готово" else "$doneCount/${receipt.items.size}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                             fontWeight = FontWeight.Bold,
-                            color = if (unassignedCount == 0) hero.success else hero.foreground,
+                            color = if (unassignedCount == 0 && receipt.items.isNotEmpty()) hero.success else hero.foreground,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         )
                     }
@@ -236,7 +305,15 @@ fun ReceiptDetailScreen(
                             containerColor = hero.content1,
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Редактировать чек", color = hero.foreground) },
+                                text = { Text("Название и кто платил", color = hero.foreground) },
+                                leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = hero.foreground) },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showReceiptMetaSheet = true
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Редактировать списком", color = hero.foreground) },
                                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = hero.foreground) },
                                 onClick = {
                                     showMoreMenu = false
@@ -269,7 +346,7 @@ fun ReceiptDetailScreen(
                 ),
             )
 
-            // Липкая полоса прогресса и мгновенного переключения участника (Вариант A)
+            // Липкая полоса прогресса и мгновенного переключения участника
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -279,7 +356,7 @@ fun ReceiptDetailScreen(
             ) {
                 LinearProgressIndicator(
                     progress = { animatedProgress },
-                    color = if (unassignedCount == 0) hero.success else hero.primary,
+                    color = if (unassignedCount == 0 && receipt.items.isNotEmpty()) hero.success else hero.primary,
                     trackColor = hero.content2,
                     strokeCap = StrokeCap.Round,
                     gapSize = 0.dp,
@@ -314,7 +391,7 @@ fun ReceiptDetailScreen(
                         Surface(
                             shape = CircleShape,
                             color = pillBg,
-                            border = if (selected) null else androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
+                            border = if (selected) null else BorderStroke(1.dp, hero.divider),
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 activeMarkerId = member.memberId
@@ -354,11 +431,11 @@ fun ReceiptDetailScreen(
             }
 
             LazyColumn(
-                contentPadding = PaddingValues(top = 6.dp, bottom = 124.dp, start = 16.dp, end = 16.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 128.dp, start = 16.dp, end = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // Компактные умные действия (только когда есть что разметить)
+                // Компактные умные действия (если есть неразобранные или частично разобранные позиции)
                 if (habitPredictions.isNotEmpty() || unassignedCount > 0) {
                     item(key = "quick_actions") {
                         Row(
@@ -397,36 +474,51 @@ fun ReceiptDetailScreen(
                     }
                 }
 
-                // Позиции чека в тактильном стиле HeroUI
+                // Позиции чека с учётом количества и простым управлением
                 items(receipt.items, key = { it.itemId }) { item ->
-                    val shares = receipt.sharesByItemId[item.itemId].orEmpty()
+                    val shares = receipt.sharesByItemId[item.itemId].orEmpty().filterValues { it > 0 }
                     val markerWeight = shares[activeMarkerId] ?: 0
                     val isSelected = markerWeight > 0
                     val markerShareMinor = bd?.itemSharesMinor?.get(item.itemId)?.get(activeMarkerId) ?: 0L
+                    val remainingUnits = bd?.remainingUnitsByItemId?.get(item.itemId) ?: 0
+                    val units = item.discreteUnits
+                    val isMulti = item.isMultiUnit
+                    val isPartiallyClaimed = isMulti && remainingUnits > 0 && shares.isNotEmpty()
 
                     val borderColor by animateColorAsState(
-                        targetValue = if (isSelected) hero.primary.copy(alpha = 0.72f) else hero.divider,
+                        targetValue = when {
+                            isSelected -> hero.primary.copy(alpha = 0.72f)
+                            isPartiallyClaimed -> hero.warning.copy(alpha = 0.45f)
+                            else -> hero.divider
+                        },
                         animationSpec = tween(180),
                         label = "dishBorder",
                     )
                     val cardBg by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            if (hero.isDark) hero.content2 else hero.content1
-                        } else {
-                            hero.content1
-                        },
+                        targetValue = if (isSelected) hero.content1 else hero.content1.copy(alpha = if (hero.isDark) 0.76f else 0.94f),
                         animationSpec = tween(180),
                         label = "dishBg",
                     )
 
-                    HeroCard(
-                        backgroundColor = cardBg,
-                        borderColor = borderColor,
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggleShareForMember(item.itemId, activeMarkerId)
-                        },
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 13.dp),
+                    val cardShape = RoundedCornerShape(HeroRadius.Large)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(cardBg)
+                            .border(1.dp, borderColor, cardShape)
+                            .combinedClickable(
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onToggleShareForMember(item.itemId, activeMarkerId)
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    manageItemInitialTab = 1
+                                    manageItemId = item.itemId
+                                },
+                            )
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
@@ -441,7 +533,7 @@ fun ReceiptDetailScreen(
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .padding(top = 1.dp)
+                                            .padding(top = 2.dp)
                                             .size(22.dp)
                                             .clip(CircleShape)
                                             .background(if (isSelected) hero.primary else Color.Transparent)
@@ -471,12 +563,42 @@ fun ReceiptDetailScreen(
                                         }
                                     }
 
-                                    Text(
-                                        text = item.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                                        color = hero.foreground,
-                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = item.name,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = hero.foreground,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            )
+                                            if (isMulti) {
+                                                Surface(
+                                                    shape = CircleShape,
+                                                    color = hero.content2,
+                                                    border = BorderStroke(1.dp, hero.divider),
+                                                ) {
+                                                    Text(
+                                                        text = "×$units",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = hero.foreground,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (isMulti) {
+                                            Text(
+                                                text = "${MoneyMath.formatRubles(item.unitPriceMinor)} за шт.",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = hero.foregroundMuted,
+                                            )
+                                        }
+                                    }
                                 }
 
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -492,7 +614,7 @@ fun ReceiptDetailScreen(
                                         Text(
                                             text = "доля ${MoneyMath.formatRubles(markerShareMinor)}",
                                             color = hero.foregroundMuted,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                             modifier = Modifier.padding(top = 2.dp),
                                         )
                                     }
@@ -513,7 +635,7 @@ fun ReceiptDetailScreen(
                                 ) {
                                     if (shares.isEmpty()) {
                                         HeroChip(
-                                            text = "Не разобрано",
+                                            text = if (isMulti) "Свободно $units шт" else "Не разобрано",
                                             color = HeroColor.WARNING,
                                             variant = HeroChipVariant.DOT,
                                         )
@@ -524,25 +646,57 @@ fun ReceiptDetailScreen(
                                             Surface(
                                                 shape = CircleShape,
                                                 color = if (uid == activeMarkerId) hero.content3 else hero.content2,
-                                                border = androidx.compose.foundation.BorderStroke(1.dp, hero.divider),
+                                                border = BorderStroke(1.dp, hero.divider),
                                             ) {
                                                 Text(
                                                     text = if (w > 1) "$label ×$w" else label,
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                                     fontWeight = FontWeight.Medium,
                                                     color = hero.foreground,
                                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
                                                 )
                                             }
                                         }
+                                        if (isPartiallyClaimed) {
+                                            HeroChip(
+                                                text = "Осталось $remainingUnits из $units",
+                                                color = HeroColor.WARNING,
+                                                variant = HeroChipVariant.DOT,
+                                            )
+                                        }
                                     }
                                 }
+
+                                Spacer(modifier = Modifier.width(6.dp))
 
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    if (shares.isEmpty()) {
+                                    if (isSelected) {
+                                        // Удобный встроенный степпер: для многоштучных явно показывает сколько штук взял
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            HeroMicroStepperButton("−") {
+                                                onAdjustShare(item.itemId, activeMarkerId, -1)
+                                            }
+                                            if (isMulti || markerWeight > 1) {
+                                                Text(
+                                                    text = "$markerWeight",
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = hero.foreground,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.width(18.dp),
+                                                )
+                                            }
+                                            HeroMicroStepperButton("+") {
+                                                onAdjustShare(item.itemId, activeMarkerId, 1)
+                                            }
+                                        }
+                                    } else if (shares.isEmpty() || isPartiallyClaimed) {
                                         HeroButton(
                                             onClick = { onSplitSingleItemEvenly(item.itemId) },
                                             color = HeroColor.DEFAULT,
@@ -553,16 +707,20 @@ fun ReceiptDetailScreen(
                                         ) {
                                             Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("На всех", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                text = if (isPartiallyClaimed) "Остаток" else "На всех",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                            )
                                         }
-                                    } else if (isSelected) {
-                                        HeroMicroStepperButton("−") { onAdjustShare(item.itemId, activeMarkerId, -1) }
-                                        HeroMicroStepperButton("+") { onAdjustShare(item.itemId, activeMarkerId, 1) }
                                     }
                                     HeroIconButton(
-                                        icon = Icons.Rounded.Group,
-                                        contentDescription = "Настроить доли",
-                                        onClick = { editWhoItemId = item.itemId },
+                                        icon = Icons.Rounded.Tune,
+                                        contentDescription = "Настроить позицию",
+                                        onClick = {
+                                            manageItemInitialTab = 0
+                                            manageItemId = item.itemId
+                                        },
                                         size = 30.dp,
                                         iconSize = 15.dp,
                                         shape = CircleShape,
@@ -573,7 +731,42 @@ fun ReceiptDetailScreen(
                     }
                 }
 
-                // Доставка и чаевые
+                // Быстрое инлайн-добавление позиции и доставки/чаевых прямо в чеке
+                item(key = "inline_add_actions") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HeroButton(
+                            onClick = { showAddItemSheet = true },
+                            color = HeroColor.DEFAULT,
+                            variant = HeroButtonVariant.BORDERED,
+                            shape = CircleShape,
+                            height = 42.dp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Позиция", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                        HeroButton(
+                            onClick = { showAddAdjustmentSheet = true },
+                            color = HeroColor.DEFAULT,
+                            variant = HeroButtonVariant.FLAT,
+                            shape = CircleShape,
+                            height = 42.dp,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Сбор или скидка", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                // Доставка, чаевые и скидки (тап по строке открывает быстрое редактирование)
                 if (receipt.adjustments.isNotEmpty()) {
                     item(key = "adjustments") {
                         Column(
@@ -581,7 +774,7 @@ fun ReceiptDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = "Доставка и чаевые",
+                                text = "Сборы, чаевые и скидки",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = hero.foregroundMuted,
@@ -592,6 +785,7 @@ fun ReceiptDetailScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .clickable { editingAdjustment = adj }
                                             .padding(horizontal = 14.dp, vertical = 13.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically,
@@ -612,7 +806,13 @@ fun ReceiptDetailScreen(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
-                                            FormattedMoneyText(minor = adj.amountMinor, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = hero.foreground)
+                                            FormattedMoneyText(
+                                                minor = adj.amountMinor,
+                                                withSign = adj.amountMinor < 0L,
+                                                fontSize = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (adj.amountMinor < 0L) hero.success else hero.foreground,
+                                            )
                                             HeroButton(
                                                 onClick = { onToggleAdjustmentMode(adj.adjustmentId) },
                                                 color = HeroColor.DEFAULT,
@@ -725,98 +925,92 @@ fun ReceiptDetailScreen(
         }
     }
 
-    // Шторка точной настройки долей по блюду (HeroUI)
-    val editingItem = editWhoItemId?.let { id -> receipt.items.firstOrNull { it.itemId == id } }
-    if (editingItem != null) {
-        ModalBottomSheet(
-            onDismissRequest = { editWhoItemId = null },
-            containerColor = hero.background,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(editingItem.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = hero.foreground)
-                        Text(MoneyMath.formatRubles(editingItem.totalMinor), style = MaterialTheme.typography.bodySmall, color = hero.foregroundMuted)
-                    }
-                    HeroIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Закрыть",
-                        onClick = { editWhoItemId = null },
-                        size = 36.dp,
-                        iconSize = 18.dp,
-                    )
-                }
+    // 1. УНИВЕРСАЛЬНАЯ ШТОРКА ПОЗИЦИИ («Кто ел» + «Позиция»)
+    val managedItem = manageItemId?.let { id -> receipt.items.firstOrNull { it.itemId == id } }
+    if (managedItem != null) {
+        ItemManagementSheet(
+            item = managedItem,
+            initialTab = manageItemInitialTab,
+            members = membersList,
+            shares = receipt.sharesByItemId[managedItem.itemId].orEmpty().filterValues { it > 0 },
+            memberSharesMinor = bd?.itemSharesMinor?.get(managedItem.itemId).orEmpty(),
+            remainingUnits = bd?.remainingUnitsByItemId?.get(managedItem.itemId) ?: 0,
+            onDismiss = { manageItemId = null },
+            onAdjustShare = { memberId, delta -> onAdjustShare(managedItem.itemId, memberId, delta) },
+            onSplitEvenly = { onSplitSingleItemEvenly(managedItem.itemId) },
+            onClearShares = { onClearItemShares(managedItem.itemId) },
+            onSaveItem = { name, qtyMillis, totalMinor ->
+                onUpsertItem(managedItem.itemId, name, qtyMillis, totalMinor)
+                manageItemId = null
+            },
+            onExplodeItem = {
+                onExplodeItem(managedItem.itemId)
+                manageItemId = null
+            },
+            onDeleteItem = {
+                onDeleteItem(managedItem.itemId)
+                manageItemId = null
+            },
+        )
+    }
 
-                HeroCard(contentPadding = PaddingValues(0.dp)) {
-                    val shares = receipt.sharesByItemId[editingItem.itemId].orEmpty()
-                    membersList.forEachIndexed { idx, member ->
-                        val w = shares[member.memberId] ?: 0
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                MemberAvatar(
-                                    name = member.displayName,
-                                    colorHex = member.avatarColorHex,
-                                    size = 36.dp,
-                                    memberId = member.memberId,
-                                    bordered = w > 0,
-                                    ringColor = hero.primary,
-                                    ringGapColor = hero.content1,
-                                )
-                                Text(member.displayName, style = MaterialTheme.typography.titleSmall, color = hero.foreground)
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                HeroMicroStepperButton("−") { onAdjustShare(editingItem.itemId, member.memberId, -1) }
-                                Text(
-                                    text = "$w",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = hero.foreground,
-                                    modifier = Modifier.width(22.dp),
-                                )
-                                HeroMicroStepperButton("+") { onAdjustShare(editingItem.itemId, member.memberId, 1) }
-                            }
-                        }
-                        if (idx < membersList.lastIndex) {
-                            HorizontalDivider(color = hero.divider, modifier = Modifier.padding(start = 60.dp, end = 14.dp))
-                        }
-                    }
-                }
+    // 2. ШТОРКА ДОБАВЛЕНИЯ НОВОЙ ПОЗИЦИИ ПРЯМО В ЧЕКЕ
+    if (showAddItemSheet) {
+        AddItemQuickSheet(
+            onDismiss = { showAddItemSheet = false },
+            onAdd = { name, qtyMillis, totalMinor ->
+                onUpsertItem(null, name, qtyMillis, totalMinor)
+                showAddItemSheet = false
+            },
+        )
+    }
 
-                HeroButton(
-                    onClick = { editWhoItemId = null },
-                    color = HeroColor.PRIMARY,
-                    variant = HeroButtonVariant.SOLID,
-                    shape = CircleShape,
-                    height = 48.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Готово", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                }
-                Spacer(modifier = Modifier.height(10.dp))
-            }
-        }
+    // 3. ШТОРКА НАСТРОЕК ЧЕКА (название, кто платил, фото, списком, удалить)
+    if (showReceiptMetaSheet) {
+        ReceiptMetaSheet(
+            initialMerchant = receipt.merchantName,
+            initialPaidBy = receipt.paidByMemberId,
+            members = membersList,
+            hasPhoto = hasSavedPhoto,
+            onDismiss = { showReceiptMetaSheet = false },
+            onSaveMeta = { newMerchant, newPaidBy ->
+                onUpdateReceiptMeta(newMerchant, newPaidBy)
+                showReceiptMetaSheet = false
+            },
+            onOpenPhoto = {
+                showReceiptMetaSheet = false
+                photoBitmap = onLoadPhoto()
+            },
+            onOpenFullEditor = {
+                showReceiptMetaSheet = false
+                onEditReceipt()
+            },
+            onRequestDelete = {
+                showReceiptMetaSheet = false
+                showDeleteConfirm = true
+            },
+        )
+    }
+
+    // 4. ШТОРКА ДОБАВЛЕНИЯ / РЕДАКТИРОВАНИЯ ДОСТАВКИ, ЧАЕВЫХ ИЛИ СКИДКИ
+    if (showAddAdjustmentSheet || editingAdjustment != null) {
+        AdjustmentQuickSheet(
+            existing = editingAdjustment,
+            onDismiss = {
+                showAddAdjustmentSheet = false
+                editingAdjustment = null
+            },
+            onSave = { id, title, kind, amountMinor ->
+                onUpsertAdjustment(id, title, kind, amountMinor)
+                showAddAdjustmentSheet = false
+                editingAdjustment = null
+            },
+            onDelete = { id ->
+                onDeleteAdjustment(id)
+                showAddAdjustmentSheet = false
+                editingAdjustment = null
+            },
+        )
     }
 
     if (showDeleteConfirm) {
@@ -838,6 +1032,7 @@ fun ReceiptDetailScreen(
                     },
                     color = HeroColor.DANGER,
                     variant = HeroButtonVariant.FLAT,
+                    shape = CircleShape,
                     height = 38.dp,
                 ) { Text("Удалить") }
             },
@@ -857,6 +1052,760 @@ fun ReceiptDetailScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ItemManagementSheet(
+    item: ReceiptItemData,
+    initialTab: Int,
+    members: List<MemberState>,
+    shares: Map<String, Int>,
+    memberSharesMinor: Map<String, Long>,
+    remainingUnits: Int,
+    onDismiss: () -> Unit,
+    onAdjustShare: (memberId: String, delta: Int) -> Unit,
+    onSplitEvenly: () -> Unit,
+    onClearShares: () -> Unit,
+    onSaveItem: (name: String, quantityMillis: Int, totalMinor: Long) -> Unit,
+    onExplodeItem: () -> Unit,
+    onDeleteItem: () -> Unit,
+) {
+    val hero = HeroTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedTab by remember(item.itemId, initialTab) { mutableIntStateOf(initialTab) }
+
+    var editName by remember(item.itemId) { mutableStateOf(item.name) }
+    var editQty by remember(item.itemId) { mutableIntStateOf(item.discreteUnits) }
+    var editPriceText by remember(item.itemId) { mutableStateOf(minorToRublesInput(item.totalMinor)) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = hero.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = item.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = hero.foreground,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val subtitle = if (item.isMultiUnit) {
+                        "${MoneyMath.formatRubles(item.totalMinor)} (${item.discreteUnits} шт по ${MoneyMath.formatRubles(item.unitPriceMinor)})"
+                    } else {
+                        MoneyMath.formatRubles(item.totalMinor)
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                        color = hero.foregroundMuted,
+                    )
+                }
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
+                    onClick = onDismiss,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    shape = CircleShape,
+                )
+            }
+
+            HeroTabs(
+                tabs = listOf("Кто ел", "Позиция"),
+                selectedIndex = selectedTab,
+                onSelect = { selectedTab = it },
+            )
+
+            if (selectedTab == 0) {
+                // Статус по штукам (если позиция многоштучная)
+                if (item.isMultiUnit) {
+                    val claimed = shares.values.sum()
+                    val statusText = when {
+                        remainingUnits > 0 -> "Выбрано $claimed из ${item.discreteUnits} шт., свободно $remainingUnits"
+                        claimed == item.discreteUnits -> "Все ${item.discreteUnits} шт. распределены"
+                        else -> "Делят между собой (${shares.size} чел.)"
+                    }
+                    HeroChip(
+                        text = statusText,
+                        color = if (remainingUnits > 0) HeroColor.WARNING else HeroColor.SUCCESS,
+                        variant = HeroChipVariant.DOT,
+                    )
+                }
+
+                // Быстрые кнопки «На всех» и «Сбросить»
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HeroButton(
+                        onClick = onSplitEvenly,
+                        color = HeroColor.DEFAULT,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 38.dp,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (remainingUnits > 0 && shares.isNotEmpty()) "Остаток на всех" else "На всех",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    if (shares.isNotEmpty()) {
+                        HeroButton(
+                            onClick = onClearShares,
+                            color = HeroColor.DEFAULT,
+                            variant = HeroButtonVariant.BORDERED,
+                            shape = CircleShape,
+                            height = 38.dp,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) {
+                            Text("Сбросить", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+
+                HeroCard(contentPadding = PaddingValues(0.dp)) {
+                    members.forEachIndexed { idx, member ->
+                        val w = shares[member.memberId] ?: 0
+                        val minor = memberSharesMinor[member.memberId] ?: 0L
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                MemberAvatar(
+                                    name = member.displayName,
+                                    colorHex = member.avatarColorHex,
+                                    size = 36.dp,
+                                    memberId = member.memberId,
+                                    bordered = w > 0,
+                                    ringColor = hero.primary,
+                                    ringGapColor = hero.content1,
+                                )
+                                Column {
+                                    Text(
+                                        text = member.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = hero.foreground,
+                                    )
+                                    if (minor > 0L) {
+                                        Text(
+                                            text = MoneyMath.formatRubles(minor),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                            color = hero.foregroundMuted,
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                HeroMicroStepperButton("−") { onAdjustShare(member.memberId, -1) }
+                                Text(
+                                    text = "$w",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = hero.foreground,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(24.dp),
+                                )
+                                HeroMicroStepperButton("+") { onAdjustShare(member.memberId, 1) }
+                            }
+                        }
+                        if (idx < members.lastIndex) {
+                            HorizontalDivider(color = hero.divider, modifier = Modifier.padding(start = 60.dp, end = 14.dp))
+                        }
+                    }
+                }
+
+                HeroButton(
+                    onClick = onDismiss,
+                    color = HeroColor.PRIMARY,
+                    variant = HeroButtonVariant.SOLID,
+                    shape = CircleShape,
+                    height = 48.dp,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Готово", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                // Вкладка «Позиция»: простое редактирование, разбиение на отдельные строки и удаление
+                val parsedMinor = parseRublesInputToMinor(editPriceText)
+                HeroCard(contentPadding = PaddingValues(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HeroInput(
+                            value = editName,
+                            onValueChange = { editName = it },
+                            label = "Название",
+                            placeholder = "Блюдо или товар",
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Количество",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foregroundMuted,
+                                )
+                                if (editQty > 1 && parsedMinor > 0L) {
+                                    Text(
+                                        text = "${MoneyMath.formatRubles((parsedMinor + editQty / 2L) / editQty)} за шт.",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                        color = hero.foregroundSubtle,
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                HeroMicroStepperButton("−") { editQty = (editQty - 1).coerceAtLeast(1) }
+                                Text(
+                                    text = "$editQty шт",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold,
+                                    color = hero.foreground,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(52.dp),
+                                )
+                                HeroMicroStepperButton("+") { editQty = (editQty + 1).coerceAtMost(50) }
+                            }
+                        }
+
+                        HeroInput(
+                            value = editPriceText,
+                            onValueChange = { editPriceText = it },
+                            label = "Общая сумма строки (₽)",
+                            placeholder = "0",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        )
+                    }
+                }
+
+                if (item.discreteUnits in 2..12) {
+                    HeroButton(
+                        onClick = onExplodeItem,
+                        color = HeroColor.DEFAULT,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 44.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Разбить на ${item.discreteUnits} отдельные строки",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HeroButton(
+                        onClick = onDeleteItem,
+                        color = HeroColor.DANGER,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 48.dp,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", modifier = Modifier.size(19.dp))
+                    }
+                    HeroButton(
+                        onClick = { onSaveItem(editName, editQty * 1000, parsedMinor) },
+                        color = HeroColor.PRIMARY,
+                        variant = HeroButtonVariant.SOLID,
+                        shape = CircleShape,
+                        height = 48.dp,
+                        enabled = editName.isNotBlank() && parsedMinor > 0L,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Сохранить позицию", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddItemQuickSheet(
+    onDismiss: () -> Unit,
+    onAdd: (name: String, quantityMillis: Int, totalMinor: Long) -> Unit,
+) {
+    val hero = HeroTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember { mutableStateOf("") }
+    var qty by remember { mutableIntStateOf(1) }
+    var priceText by remember { mutableStateOf("") }
+    val minor = parseRublesInputToMinor(priceText)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = hero.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Добавить позицию",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = hero.foreground,
+                )
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
+                    onClick = onDismiss,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    shape = CircleShape,
+                )
+            }
+
+            HeroCard(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HeroInput(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = "Название",
+                        placeholder = "Например, Лимонад или Соус",
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Количество",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foregroundMuted,
+                            )
+                            if (qty > 1 && minor > 0L) {
+                                Text(
+                                    text = "${MoneyMath.formatRubles((minor + qty / 2L) / qty)} за шт.",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = hero.foregroundSubtle,
+                                )
+                            }
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            HeroMicroStepperButton("−") { qty = (qty - 1).coerceAtLeast(1) }
+                            Text(
+                                text = "$qty шт",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                                fontWeight = FontWeight.Bold,
+                                color = hero.foreground,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(52.dp),
+                            )
+                            HeroMicroStepperButton("+") { qty = (qty + 1).coerceAtMost(50) }
+                        }
+                    }
+
+                    HeroInput(
+                        value = priceText,
+                        onValueChange = { priceText = it },
+                        label = if (qty > 1) "Общая сумма за $qty шт (₽)" else "Цена (₽)",
+                        placeholder = "0",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+            }
+
+            HeroButton(
+                onClick = { onAdd(name, qty * 1000, minor) },
+                color = HeroColor.PRIMARY,
+                variant = HeroButtonVariant.SOLID,
+                shape = CircleShape,
+                height = 50.dp,
+                enabled = name.isNotBlank() && minor > 0L,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Добавить в чек", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReceiptMetaSheet(
+    initialMerchant: String,
+    initialPaidBy: String,
+    members: List<MemberState>,
+    hasPhoto: Boolean,
+    onDismiss: () -> Unit,
+    onSaveMeta: (merchantName: String, paidByMemberId: String) -> Unit,
+    onOpenPhoto: () -> Unit,
+    onOpenFullEditor: () -> Unit,
+    onRequestDelete: () -> Unit,
+) {
+    val hero = HeroTheme.colors
+    val haptic = LocalHapticFeedback.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var merchant by remember(initialMerchant) { mutableStateOf(initialMerchant) }
+    var paidBy by remember(initialPaidBy) { mutableStateOf(initialPaidBy) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = hero.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Управление чеком",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = hero.foreground,
+                )
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
+                    onClick = onDismiss,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    shape = CircleShape,
+                )
+            }
+
+            HeroCard(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    HeroInput(
+                        value = merchant,
+                        onValueChange = { merchant = it },
+                        label = "Заведение или магазин",
+                        placeholder = "Название чека",
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Кто оплатил чек",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = hero.foregroundMuted,
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            members.forEach { member ->
+                                val selected = member.memberId == paidBy
+                                val alpha by animateFloatAsState(
+                                    targetValue = if (selected) 1f else 0.5f,
+                                    animationSpec = tween(160),
+                                    label = "metaPayerAlpha",
+                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .graphicsLayer { this.alpha = alpha }
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            paidBy = member.memberId
+                                        }
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                ) {
+                                    MemberAvatar(
+                                        name = member.displayName,
+                                        colorHex = member.avatarColorHex,
+                                        size = 42.dp,
+                                        memberId = member.memberId,
+                                        bordered = selected,
+                                        ringColor = hero.primary,
+                                        ringGapColor = hero.content1,
+                                    )
+                                    Text(
+                                        text = member.displayName,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) hero.foreground else hero.foregroundMuted,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HeroButton(
+                onClick = { onSaveMeta(merchant, paidBy) },
+                color = HeroColor.PRIMARY,
+                variant = HeroButtonVariant.SOLID,
+                shape = CircleShape,
+                height = 48.dp,
+                enabled = merchant.isNotBlank(),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Сохранить", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (hasPhoto) {
+                    HeroButton(
+                        onClick = onOpenPhoto,
+                        color = HeroColor.DEFAULT,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 42.dp,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Фото", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                HeroButton(
+                    onClick = onOpenFullEditor,
+                    color = HeroColor.DEFAULT,
+                    variant = HeroButtonVariant.FLAT,
+                    shape = CircleShape,
+                    height = 42.dp,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Весь список", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
+                HeroButton(
+                    onClick = onRequestDelete,
+                    color = HeroColor.DANGER,
+                    variant = HeroButtonVariant.FLAT,
+                    shape = CircleShape,
+                    height = 42.dp,
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить чек", modifier = Modifier.size(18.dp))
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdjustmentQuickSheet(
+    existing: ReceiptAdjustmentData?,
+    onDismiss: () -> Unit,
+    onSave: (adjustmentId: String?, title: String, kind: AdjustmentKind, amountMinor: Long) -> Unit,
+    onDelete: (adjustmentId: String) -> Unit,
+) {
+    val hero = HeroTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val kinds = listOf(
+        AdjustmentKind.DELIVERY to "Доставка",
+        AdjustmentKind.TIP to "Чаевые",
+        AdjustmentKind.SERVICE_FEE to "Сервис",
+        AdjustmentKind.DISCOUNT to "Скидка",
+    )
+    var selectedKind by remember(existing?.adjustmentId) { mutableStateOf(existing?.kind ?: AdjustmentKind.DELIVERY) }
+    var title by remember(existing?.adjustmentId) { mutableStateOf(existing?.title.orEmpty()) }
+    var amountText by remember(existing?.adjustmentId) {
+        mutableStateOf(existing?.amountMinor?.let { minorToRublesInput(abs(it)) }.orEmpty())
+    }
+    val minor = parseRublesInputToMinor(amountText)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = hero.background,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (existing == null) "Сбор, чаевые или скидка" else "Изменить строку",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = hero.foreground,
+                )
+                HeroIconButton(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Закрыть",
+                    onClick = onDismiss,
+                    size = 36.dp,
+                    iconSize = 18.dp,
+                    shape = CircleShape,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                kinds.forEach { (kind, label) ->
+                    val sel = selectedKind == kind
+                    Surface(
+                        shape = CircleShape,
+                        color = if (sel) hero.primary else hero.content1,
+                        border = if (sel) null else BorderStroke(1.dp, hero.divider),
+                        onClick = { selectedKind = kind },
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (sel) hero.primaryForeground else hero.foreground,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            HeroCard(contentPadding = PaddingValues(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HeroInput(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = "Подпись (необязательно)",
+                        placeholder = kinds.first { it.first == selectedKind }.second,
+                    )
+                    HeroInput(
+                        value = amountText,
+                        onValueChange = { amountText = it },
+                        label = if (selectedKind == AdjustmentKind.DISCOUNT) "Сумма скидки (₽)" else "Сумма (₽)",
+                        placeholder = "0",
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (existing != null) {
+                    HeroButton(
+                        onClick = { onDelete(existing.adjustmentId) },
+                        color = HeroColor.DANGER,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                        height = 48.dp,
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Удалить", modifier = Modifier.size(19.dp))
+                    }
+                }
+                HeroButton(
+                    onClick = { onSave(existing?.adjustmentId, title, selectedKind, minor) },
+                    color = HeroColor.PRIMARY,
+                    variant = HeroButtonVariant.SOLID,
+                    shape = CircleShape,
+                    height = 48.dp,
+                    enabled = minor > 0L,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Сохранить", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+    }
+}
+
+private fun parseRublesInputToMinor(text: String): Long {
+    val norm = text.trim().replace(',', '.')
+    val value = norm.toDoubleOrNull() ?: return 0L
+    return (value * 100.0).roundToLong()
+}
+
+private fun minorToRublesInput(minor: Long): String {
+    val rub = minor / 100L
+    val kop = abs(minor % 100L)
+    return if (kop == 0L) rub.toString() else "$rub.${kop.toString().padStart(2, '0')}"
+}
+
 @Composable
 private fun HeroMicroStepperButton(label: String, onClick: () -> Unit) {
     val hero = HeroTheme.colors
@@ -864,7 +1813,7 @@ private fun HeroMicroStepperButton(label: String, onClick: () -> Unit) {
     Surface(
         shape = CircleShape,
         color = hero.content2,
-        border = androidx.compose.foundation.BorderStroke(1.dp, hero.dividerStrong),
+        border = BorderStroke(1.dp, hero.dividerStrong),
         onClick = {
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             onClick()

@@ -74,6 +74,12 @@ object HeuristicReceiptParser : ReceiptParser {
         RegexOption.IGNORE_CASE,
     )
 
+    // Фоллбэк, когда OCR проглотил знак '*' в "2 141.98 =283.96" — проверяем строгое совпадение q * unit == total
+    private val INLINE_QTY_SPACE_REGEX = Regex(
+        """^(.*?)\s+(\d{1,2})\s+(\d+(?:[.,]\d{2}))\s*=?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private val MONEY_TOKEN_REGEX = Regex(
         """([−\-]?(?:\d{1,3}(?:[\s\u00A0]\d{3})+|\d+)(?:[.,]\d{2})?)\s*(?:₽|руб\.?|р\.?)?"""
     )
@@ -197,11 +203,24 @@ object HeuristicReceiptParser : ReceiptParser {
                 pendingItemName = null
                 pendingOrphanPriceMinor = null
                 val inlineQty = INLINE_QTY_REGEX.matchEntire(rawLeft)
-                val (rawName, qtyMillis) = if (inlineQty != null) {
-                    val q = inlineQty.groupValues[2].replace(',', '.').toDoubleOrNull() ?: 1.0
-                    inlineQty.groupValues[1].trim() to (q * 1000.0).roundToInt().coerceAtLeast(1)
-                } else {
-                    rawLeft.trimEnd('=', '-', '—', ':') to 1000
+                val spaceQty = if (inlineQty == null) INLINE_QTY_SPACE_REGEX.matchEntire(rawLeft) else null
+                val (rawName, qtyMillis) = when {
+                    inlineQty != null -> {
+                        val q = inlineQty.groupValues[2].replace(',', '.').toDoubleOrNull() ?: 1.0
+                        inlineQty.groupValues[1].trim() to (q * 1000.0).roundToInt().coerceAtLeast(1)
+                    }
+                    spaceQty != null -> {
+                        val q = spaceQty.groupValues[2].toIntOrNull() ?: 1
+                        val unitMinor = parseAmountMinor(spaceQty.groupValues[3])
+                        if (q in 2..30 && unitMinor != null && abs(q * unitMinor - abs(parsedAmount)) <= 2L) {
+                            spaceQty.groupValues[1].trim() to (q * 1000)
+                        } else {
+                            rawLeft.trimEnd('=', '-', '—', ':') to 1000
+                        }
+                    }
+                    else -> {
+                        rawLeft.trimEnd('=', '-', '—', ':') to 1000
+                    }
                 }
                 val cleanName = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(rawName))
                 if (cleanName.any { it.isLetter() }) {

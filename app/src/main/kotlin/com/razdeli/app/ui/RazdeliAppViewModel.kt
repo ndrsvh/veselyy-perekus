@@ -437,7 +437,62 @@ class RazdeliAppViewModel(
     fun splitSingleItemEvenly(receiptId: String, itemId: String) {
         val gid = activeGroupState.value?.groupId ?: return
         repository.splitSingleItemEvenly(gid, receiptId, itemId)
-        showToast("Разделили позицию на всех за столом")
+        showToast("Разделили на всех за столом")
+    }
+
+    fun clearItemShares(receiptId: String, itemId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.clearItemShares(gid, receiptId, itemId)
+    }
+
+    fun updateReceiptMeta(receiptId: String, merchantName: String, paidByMemberId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.updateReceiptMeta(gid, receiptId, merchantName, paidByMemberId)
+        showToast("Чек обновлён")
+    }
+
+    fun upsertReceiptItem(
+        receiptId: String,
+        itemId: String?,
+        name: String,
+        quantityMillis: Int,
+        totalMinor: Long,
+    ) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.upsertReceiptItem(gid, receiptId, itemId, name, quantityMillis, totalMinor)
+        showToast(if (itemId == null) "Позиция добавлена" else "Позиция обновлена")
+    }
+
+    fun deleteReceiptItem(receiptId: String, itemId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.deleteReceiptItem(gid, receiptId, itemId)
+        showToast("Позиция удалена")
+    }
+
+    fun explodeReceiptItem(receiptId: String, itemId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        val count = repository.explodeReceiptItem(gid, receiptId, itemId)
+        if (count > 1) {
+            showToast("Разбили на $count отдельные строки")
+        }
+    }
+
+    fun upsertReceiptAdjustment(
+        receiptId: String,
+        adjustmentId: String?,
+        title: String,
+        kind: com.razdeli.domain.crdt.AdjustmentKind,
+        amountMinor: Long,
+    ) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.upsertReceiptAdjustment(gid, receiptId, adjustmentId, title, kind, amountMinor)
+        showToast("Сохранено")
+    }
+
+    fun deleteReceiptAdjustment(receiptId: String, adjustmentId: String) {
+        val gid = activeGroupState.value?.groupId ?: return
+        repository.deleteReceiptAdjustment(gid, receiptId, adjustmentId)
+        showToast("Удалено")
     }
 
     fun adjustShare(receiptId: String, itemId: String, memberId: String, delta: Int) {

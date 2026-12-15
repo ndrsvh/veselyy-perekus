@@ -27,7 +27,33 @@ data class ReceiptItemData(
     val name: String,
     val quantityMillis: Int = 1000,
     val totalMinor: Long,
-)
+) {
+    /** Целое число штук для дискретных позиций (`2000` -> `2`, `1000` или весовые `1500` -> `1`). */
+    val discreteUnits: Int
+        get() = if (quantityMillis >= 2000 && quantityMillis % 1000 == 0) quantityMillis / 1000 else 1
+
+    /** `true`, если в строке больше 1 целой штуки (например, `2 шт`, `3 шт`). */
+    val isMultiUnit: Boolean
+        get() = discreteUnits > 1
+
+    /** Цена за 1 шт (в копейках), округлённая для подсказки в UI. */
+    val unitPriceMinor: Long
+        get() = if (discreteUnits > 1) {
+            (totalMinor + discreteUnits / 2L) / discreteUnits
+        } else {
+            totalMinor
+        }
+
+    fun formatQuantityShort(): String = when {
+        quantityMillis == 1000 -> "1 шт"
+        quantityMillis % 1000 == 0 -> "${quantityMillis / 1000} шт"
+        else -> {
+            val whole = quantityMillis / 1000
+            val frac = (quantityMillis % 1000).toString().padStart(3, '0').trimEnd('0')
+            "$whole,$frac"
+        }
+    }
+}
 
 @Serializable
 data class ReceiptAdjustmentData(
