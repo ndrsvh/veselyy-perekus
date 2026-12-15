@@ -1467,6 +1467,7 @@ private fun ItemManagementSheet(
                                     bordered = w > 0,
                                     ringColor = hero.primary,
                                     ringGapColor = hero.content1,
+                                    previewOnClick = true,
                                 )
                                 Column {
                                     Text(

@@ -108,6 +108,7 @@ fun MemberBreakdownSheet(
                         colorHex = member.avatarColorHex,
                         size = 44.dp,
                         memberId = member.memberId,
+                        previewOnClick = true,
                     )
                     Column {
                         Text(
@@ -560,6 +561,7 @@ fun GroupAnalyticsSheet(
                                                 colorHex = stat.member.avatarColorHex,
                                                 size = 32.dp,
                                                 memberId = stat.member.memberId,
+                                                previewOnClick = true,
                                             )
                                             Text(
                                                 text = if (isMe) "${stat.member.displayName} (вы)" else stat.member.displayName,

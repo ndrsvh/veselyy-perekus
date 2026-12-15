@@ -215,6 +215,8 @@ fun SettingsScreen(
                                     colorHex = profile.avatarColorHex,
                                     size = 56.dp,
                                     memberId = profile.memberId,
+                                    previewOnClick = true,
+                                    onPreviewEditClick = { showProfileEditor = true },
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
@@ -1063,6 +1065,7 @@ fun AvatarEditorSheet(
                     ).encode(),
                     size = 72.dp,
                     memberId = memberId,
+                    previewOnClick = true,
                 )
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),

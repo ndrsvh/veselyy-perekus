@@ -114,17 +114,17 @@ class AvatarPhotoStore(private val context: Context) {
      * для немедленной синхронизации по CRDT со всеми участниками комнаты.
      */
     fun saveFromUriWithSyncBase64(memberId: String, uri: Uri): String? = runCatching {
-        val raw = ReceiptPhotoStore.decodeOrientedBitmap(context, uri, maxDimension = 512) ?: return@runCatching null
+        val raw = ReceiptPhotoStore.decodeOrientedBitmap(context, uri, maxDimension = 768) ?: return@runCatching null
         val side = min(raw.width, raw.height)
         val x = (raw.width - side) / 2
         val y = (raw.height - side) / 2
         val square = Bitmap.createBitmap(raw, x, y, side, side)
-        val scaledHd = Bitmap.createScaledBitmap(square, 256, 256, true)
+        val scaledHd = Bitmap.createScaledBitmap(square, 512, 512, true)
         if (square !== raw) square.recycle()
         raw.recycle()
 
         FileOutputStream(fileFor(memberId)).use { out ->
-            scaledHd.compress(Bitmap.CompressFormat.JPEG, 88, out)
+            scaledHd.compress(Bitmap.CompressFormat.JPEG, 90, out)
         }
 
         val thumbB64 = compressBitmapToSyncBase64(scaledHd)
@@ -217,20 +217,20 @@ class AvatarPhotoStore(private val context: Context) {
     }
 
     private fun compressBitmapToSyncBase64(source: Bitmap): String {
-        val thumb = if (source.width == 96 && source.height == 96) {
+        val thumb = if (source.width == 160 && source.height == 160) {
             source
         } else {
-            Bitmap.createScaledBitmap(source, 96, 96, true)
+            Bitmap.createScaledBitmap(source, 160, 160, true)
         }
         val baos = ByteArrayOutputStream()
-        var quality = 72
+        var quality = 78
         var bytes: ByteArray
         do {
             baos.reset()
             thumb.compress(Bitmap.CompressFormat.JPEG, quality, baos)
             bytes = baos.toByteArray()
-            quality -= 12
-        } while (bytes.size > 3800 && quality >= 36)
+            quality -= 10
+        } while (bytes.size > 7200 && quality >= 38)
         if (thumb !== source) thumb.recycle()
         return Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     }

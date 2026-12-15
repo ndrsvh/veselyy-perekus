@@ -1507,6 +1507,9 @@ private fun UnifiedTableParticipantsStrip(
                         bordered = isSuggested || isMe,
                         ringColor = if (isSuggested) hero.danger else hero.primary,
                         ringGapColor = hero.content1,
+                        previewOnClick = true,
+                        onPreviewEditClick = { onEditMember(member) },
+                        onLongClick = { onEditMember(member) },
                     )
                     Text(
                         text = member.displayName,

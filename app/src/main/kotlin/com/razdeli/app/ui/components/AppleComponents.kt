@@ -15,26 +15,36 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -51,7 +61,10 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -64,18 +77,22 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.LocalAvatarPhotoStore
 import com.razdeli.app.ui.theme.LocalRazdeliColors
@@ -174,6 +191,7 @@ fun memberInitials(name: String): String {
  * Фирменный аватар в стиле HeroUI (`<Avatar isBordered />`):
  * идеальный круг с мягким объёмным градиентом и опциональным кольцом-обводкой с зазором.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MemberAvatar(
     name: String,
@@ -183,10 +201,15 @@ fun MemberAvatar(
     bordered: Boolean = false,
     ringColor: Color = Color.Transparent,
     ringGapColor: Color = Color.Transparent,
+    previewOnClick: Boolean = false,
+    onPreviewEditClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val hero = com.razdeli.app.ui.heroui.HeroTheme.colors
+    val haptic = LocalHapticFeedback.current
     val spec = remember(colorHex) { AvatarSpec.parse(colorHex) }
+    var showPreview by remember { mutableStateOf(false) }
     val baseColor = remember(spec.colorHex, hero.isMonochrome, hero.isDark) {
         if (hero.isMonochrome) {
             if (hero.isDark) Color(0xFF27272A) else Color(0xFFE4E4E7)
@@ -221,10 +244,28 @@ fun MemberAvatar(
         if (photoStore != null) photoStore.resolveBitmap(memberId, spec.photoBase64) else null
     }
 
+    val clickableModifier = if (previewOnClick) {
+        Modifier.combinedClickable(
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                showPreview = true
+            },
+            onLongClick = onLongClick?.let { cb ->
+                {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    cb()
+                }
+            },
+        )
+    } else {
+        Modifier
+    }
+
     val outerModifier = if (bordered) {
         modifier
             .size(size)
             .clip(CircleShape)
+            .then(clickableModifier)
             .border(2.dp, if (ringColor != Color.Transparent) ringColor else baseColor, CircleShape)
             .padding(2.5.dp)
             .then(if (ringGapColor != Color.Transparent) Modifier.background(ringGapColor, CircleShape) else Modifier)
@@ -235,6 +276,7 @@ fun MemberAvatar(
         modifier
             .size(size)
             .clip(CircleShape)
+            .then(clickableModifier)
             .background(gradientBrush)
     }
 
@@ -264,6 +306,230 @@ fun MemberAvatar(
                 letterSpacing = 0.2.sp,
                 maxLines = 1,
             )
+        }
+    }
+
+    if (showPreview) {
+        AvatarPreviewDialog(
+            name = name,
+            spec = spec,
+            photoBitmap = photoBitmap,
+            baseColor = baseColor,
+            initialFg = initialFg,
+            initials = initials,
+            onDismiss = { showPreview = false },
+            onEditClick = onPreviewEditClick?.let { cb ->
+                {
+                    showPreview = false
+                    cb()
+                }
+            },
+        )
+    }
+}
+
+/**
+ * Полноэкранный просмотрщик аватарки участника с зумом щипком и двойным тапом.
+ */
+@Composable
+fun AvatarPreviewDialog(
+    name: String,
+    spec: AvatarSpec,
+    photoBitmap: android.graphics.Bitmap?,
+    baseColor: Color,
+    initialFg: Color,
+    initials: String,
+    onDismiss: () -> Unit,
+    onEditClick: (() -> Unit)? = null,
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(0f) }
+    val sbpBadge = remember(spec) { spec.formatSbpBadge() }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.92f))
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = { onDismiss() },
+                        onDoubleTap = {
+                            if (scale > 1.1f) {
+                                scale = 1f
+                                offsetX = 0f
+                                offsetY = 0f
+                            } else {
+                                scale = 2.2f
+                            }
+                        },
+                    )
+                },
+        ) {
+            // Верхняя панель с кнопкой закрытия
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.2f)),
+                    onClick = onDismiss,
+                    modifier = Modifier.size(42.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Закрыть",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+
+            // Крупная аватарка по центру с pinch-to-zoom и панорамированием
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                val frameShape = if (photoBitmap != null) RoundedCornerShape(36.dp) else CircleShape
+                Box(
+                    modifier = Modifier
+                        .size(292.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = offsetX
+                            translationY = offsetY
+                        }
+                        .clip(frameShape)
+                        .background(baseColor)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.22f), frameShape)
+                        .pointerInput(Unit) {
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextScale = (scale * zoom).coerceIn(1f, 3.5f)
+                                scale = nextScale
+                                if (nextScale > 1.02f) {
+                                    val maxOffset = 220f * (nextScale - 1f)
+                                    offsetX = (offsetX + pan.x).coerceIn(-maxOffset, maxOffset)
+                                    offsetY = (offsetY + pan.y).coerceIn(-maxOffset, maxOffset)
+                                } else {
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                }
+                            }
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = { /* не закрывать по тапу на саму аватарку */ },
+                                onDoubleTap = {
+                                    if (scale > 1.1f) {
+                                        scale = 1f
+                                        offsetX = 0f
+                                        offsetY = 0f
+                                    } else {
+                                        scale = 2.2f
+                                    }
+                                },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (photoBitmap != null) {
+                        Image(
+                            bitmap = photoBitmap.asImageBitmap(),
+                            contentDescription = name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else if (!spec.emoji.isNullOrBlank()) {
+                        Text(
+                            text = spec.emoji,
+                            fontSize = 132.sp,
+                            maxLines = 1,
+                        )
+                    } else {
+                        Text(
+                            text = initials,
+                            color = initialFg,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 96.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = name,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                    )
+                    if (sbpBadge != null) {
+                        Text(
+                            text = "СБП: $sbpBadge",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF4ADE80),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    if (photoBitmap != null) {
+                        Text(
+                            text = "Двойной тап или щипок для приближения",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.55f),
+                        )
+                    }
+                }
+            }
+
+            if (onEditClick != null) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+                    onClick = onEditClick,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 28.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "Изменить профиль",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
         }
     }
 }

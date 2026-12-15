@@ -350,10 +350,10 @@ fun SettleScreen(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.weight(1f),
                                     ) {
-                                        MemberAvatar(fromName, from?.avatarColorHex ?: "#F31260", size = 34.dp, memberId = from?.memberId)
+                                        MemberAvatar(fromName, from?.avatarColorHex ?: "#F31260", size = 34.dp, memberId = from?.memberId, previewOnClick = true)
                                         Text(fromName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
                                         Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, tint = hero.foregroundMuted, modifier = Modifier.size(16.dp))
-                                        MemberAvatar(toName, to?.avatarColorHex ?: "#17C964", size = 34.dp, memberId = to?.memberId)
+                                        MemberAvatar(toName, to?.avatarColorHex ?: "#17C964", size = 34.dp, memberId = to?.memberId, previewOnClick = true)
                                         Text(toName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = hero.foreground)
                                     }
                                     RollingMoneyText(
@@ -598,6 +598,7 @@ fun SettleScreen(
                                                     colorHex = member.avatarColorHex,
                                                     size = 36.dp,
                                                     memberId = member.memberId,
+                                                    previewOnClick = true,
                                                 )
                                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                                     Row(
