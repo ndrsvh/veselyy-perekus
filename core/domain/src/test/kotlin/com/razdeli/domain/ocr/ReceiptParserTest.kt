@@ -125,8 +125,62 @@ class ReceiptParserTest {
         assertEquals(10, parsed.items.size)
         assertEquals(146_800L, parsed.computedTotalMinor)
         assertEquals(0L, parsed.discrepancyMinor)
+        // Проверяем, что парсер восстановил количество даже там, где OCR проглотил "2*" ("HAC 91.02 =182.04" -> 2 шт)
+        assertEquals(2000, parsed.items[1].quantityMillis) // Станд Картофель фри: 91.02 = 182.04 -> 2 шт
+        assertEquals(2000, parsed.items[7].quantityMillis) // Соус Сырный: 2* 59.00 = 118 -> 2 шт
+        assertEquals(1000, parsed.items[2].quantityMillis) // 0.5 Эвервесс Кола: 1*147.00 -> 1 шт
         assertEquals("Черный чай Липтон со вкусом лимона 0,5 л", parsed.items.last().name)
         assertEquals(16_300L, parsed.items.last().totalMinor)
+    }
+
+    @Test
+    fun `parses quantities across delivery screenshots, tables, and multi-line formats`() {
+        val lines = listOf(
+            "Додо Пицца",
+            "Пицца Пепперони ×2 1 580 ₽",
+            "Бургер классический (3 шт) 1 860 ₽",
+            "2 × Капучино 540 ₽",
+            "Кола 3 120 360",
+            "Сидр грушевый (2 бокала) 780 ₽",
+            "Соус Барбекю",
+            "2 шт 118 ₽",
+            "Сырники",
+            "×2",
+            "640 ₽",
+            "ИТОГО 5 878 ₽",
+        )
+        val parsed = HeuristicReceiptParser.parseLines(lines)
+        assertEquals(7, parsed.items.size)
+
+        assertEquals("Пицца Пепперони", parsed.items[0].name)
+        assertEquals(2000, parsed.items[0].quantityMillis)
+        assertEquals(158_000L, parsed.items[0].totalMinor)
+
+        assertEquals("Бургер классический", parsed.items[1].name)
+        assertEquals(3000, parsed.items[1].quantityMillis)
+        assertEquals(186_000L, parsed.items[1].totalMinor)
+
+        assertEquals("Капучино", parsed.items[2].name)
+        assertEquals(2000, parsed.items[2].quantityMillis)
+        assertEquals(54_000L, parsed.items[2].totalMinor)
+
+        assertEquals("Кола", parsed.items[3].name)
+        assertEquals(3000, parsed.items[3].quantityMillis)
+        assertEquals(36_000L, parsed.items[3].totalMinor)
+
+        assertEquals("Сидр грушевый", parsed.items[4].name)
+        assertEquals(2000, parsed.items[4].quantityMillis)
+        assertEquals(78_000L, parsed.items[4].totalMinor)
+
+        assertEquals("Соус Барбекю", parsed.items[5].name)
+        assertEquals(2000, parsed.items[5].quantityMillis)
+        assertEquals(11_800L, parsed.items[5].totalMinor)
+
+        assertEquals("Сырники", parsed.items[6].name)
+        assertEquals(2000, parsed.items[6].quantityMillis)
+        assertEquals(64_000L, parsed.items[6].totalMinor)
+
+        assertEquals(0L, parsed.discrepancyMinor)
     }
 
     @Test

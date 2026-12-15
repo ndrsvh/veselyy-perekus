@@ -89,10 +89,19 @@ object VlmReceiptJsonParser {
             val qty = obj.doubleField("qty")
                 ?: obj.doubleField("quantity")
                 ?: 1.0
-            val qtyMillis = (qty * 1000.0).roundToInt().coerceAtLeast(1)
+            var qtyMillis = (qty * 1000.0).roundToInt().coerceAtLeast(1)
+            var cleanName = name
+            // Страховка: если VLM забыла вытащить qty и оставила "×2" или "(2 шт)" в названии
+            if (qtyMillis == 1000) {
+                val (extracted, inferredQty) = HeuristicReceiptParser.extractNameAndQuantity(name, totalMinor)
+                if (inferredQty > 1000 && extracted.any { it.isLetter() }) {
+                    cleanName = extracted
+                    qtyMillis = inferredQty
+                }
+            }
             items += ReceiptItemData(
                 itemId = UUID.randomUUID().toString(),
-                name = name,
+                name = cleanName,
                 quantityMillis = qtyMillis,
                 totalMinor = totalMinor,
             )

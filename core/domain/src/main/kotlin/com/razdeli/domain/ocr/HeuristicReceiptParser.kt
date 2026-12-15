@@ -41,9 +41,15 @@ object HeuristicReceiptParser : ReceiptParser {
         "кассир", "езналичн",
     )
 
-    // Двухстрочная ценовая строка: "2.000 x 189.90 = 379.80" или "2 * 450,00 900,00"
+    // Двухстрочная ценовая строка: "2.000 x 189.90 = 379.80", "2 шт × 59,00 = 118,00", "2 * 450,00 900,00"
     private val TWO_LINE_PRICE_REGEX = Regex(
-        """^\s*(\d+(?:[.,]\d{1,3})?)\s*(?:шт|кг|г|л|мл)?\s*[xх×*]\s*(\d+(?:[.,]\d{1,2})?)\s*(?:[=−\-]\s*)?(\d+(?:[.,]\d{1,2})?)?\s*[₽рp]?\s*$""",
+        """^\s*(\d+(?:[.,]\d{1,3})?)\s*(?:шт\.?|порц\.?|кг|г|л|мл)?\s*[xх×*]\s*(\d+(?:[.,]\d{1,2})?)\s*(?:[=−\-]\s*)?(\d+(?:[.,]\d{1,2})?)?\s*[₽рp]?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Двухстрочный формат доставок: "2 шт   380 ₽" или "×2   380.00"
+    private val TWO_LINE_QTY_TOTAL_REGEX = Regex(
+        """^\s*(?:[xх×*]\s*(\d{1,2})|(\d{1,2})\s*(?:шт\.?|порц\.?|бокал[аов]*|круж[а-я]*|[xх×*]))\s+(\d+(?:[\s\u00A0]\d{3})*(?:[.,]\d{2})?)\s*(?:₽|руб\.?|р\.?)?\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -51,15 +57,21 @@ object HeuristicReceiptParser : ReceiptParser {
     private val SPLIT_DECIMAL_END_REGEX = Regex("""([=−\-]\s*\d{1,5})\s+(\d{2})\s*$""")
     private val SPACE_BEFORE_DOT_REGEX = Regex("""(\d)\s+([.,]\d{2})""")
 
+    // Табличная строка (до TRAILING_PRICE_REGEX, чтобы "3 120 360" не склеивалось в "120 360 ₽")
+    private val TABLE_QTY_PRICE_TOTAL_REGEX = Regex(
+        """^(.*?)\s+(\d{1,2})\s*(?:шт\.?)?\s+(\d+(?:[.,]\d{2})?)\s+[=−\-]?\s*(\d+(?:[\s\u00A0]\d{3})*(?:[.,]\d{2})?)\s*(?:₽|руб\.?|р\.?)?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     // Цена в конце строки (поддерживает =283.96, -147.00, 1 469 ₽, 690.00)
     private val TRAILING_PRICE_REGEX = Regex(
         """^(.*?)(?:\s+|[=])([=−\-+]?(?:\d{1,3}(?:[\s\u00A0]\d{3})+|\d+)(?:[.,]\d{2})?)\s*(?:₽|руб\.?|р\.?)?\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
-    // Очистка хвоста названия от НДС/HAC/HDC и формулы "2*141.98"
+    // Очистка хвоста названия от НДС/HAC/HDC и формулы "2*141.98" (строго когда слева и справа от '*' есть цифры!)
     private val INLINE_TAX_AND_CALC_TAIL_REGEX = Regex(
-        """(?:\s+(?:ндс|нac|hдc|hdc|hac|ac|hc|c)\b.*|\s+\d*(?:[.,]\d+)?\s*[xх×*]\s*\d+(?:[.,]\d+)?.*|\s+[.,]\d{2}\s*)$""",
+        """(?:\s+(?:ндс|нac|hдc|hdc|hac|ac|hc|c)\b.*|\s+\d+(?:[.,]\d+)?\s*[xх×*]\s*\d+(?:[.,]\d+)?.*|\s+[.,]\d{2}\s*)$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -69,14 +81,45 @@ object HeuristicReceiptParser : ReceiptParser {
         RegexOption.IGNORE_CASE,
     )
 
+    // Формула с явным множителем: "2*141.98", "2 шт × 59,00", "2.000 x 189.90", "2* 91."
     private val INLINE_QTY_REGEX = Regex(
-        """^(.*?)\s+(\d+(?:[.,]\d{1,3})?)\s*[xх×*]\s*(\d+(?:[.,]\d{1,2})?)\s*=?\s*$""",
+        """^(.*?)\s+(\d+(?:[.,]\d{1,3})?)\s*(?:шт\.?|порц\.?|кг|г|л|мл)?\s*[xх×*+]\s*(\d+(?:[.,]\d{0,2})?)\s*=?\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
-    // Фоллбэк, когда OCR проглотил знак '*' в "2 141.98 =283.96" — проверяем строгое совпадение q * unit == total
+    // Табличная строка или проглоченный '*' в OCR: "Картофель фри 2 91.02 =182.04" или "Кола 3 120 360"
     private val INLINE_QTY_SPACE_REGEX = Regex(
-        """^(.*?)\s+(\d{1,2})\s+(\d+(?:[.,]\d{2}))\s*=?\s*$""",
+        """^(.*?)\s+(\d{1,2})\s*(?:шт\.?)?\s+(\d+(?:[.,]\d{2})?)\s*=?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Когда OCR проглотил "2*", но сохранил цену за штуку перед итогом: "Картофель фри HAC 91.02 =182.04"
+    private val TRAILING_UNIT_PRICE_REGEX = Regex(
+        """^(.*?)\s+(\d+(?:[.,]\d{2}))\s*=?\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Суффикс количества в доставках и кафе: "Пицца ×2", "Бургер (2 шт)", "Хинкали 6 шт.", "Сидр (2 бокала)"
+    private val SUFFIX_QTY_REGEX = Regex(
+        """^(.*?)(?:\s*[—\-]?\s*[xх×*]\s*(\d{1,2})|\s*[—\-]?\s*(\d{1,2})\s*[xх×*]|\s*\(\s*(\d{1,2})\s*(?:шт\.?|порц\.?|бокал[аов]*|круж[а-я]*|бан[а-я]*|бут[а-я]*)\s*\)|\s+[—\-]?\s*(\d{1,2})\s*(?:шт\.?|порц\.?|бокал[аов]*|круж[а-я]*))\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Префикс количества с явным знаком умножения: "2 × Капучино", "3x Бургер" (НЕ трогает "3 шт Стрипсы"!)
+    private val PREFIX_MULTIPLIER_REGEX = Regex(
+        """^\s*(\d{1,2})\s*[xх×*]\s+(.+)$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Отдельная строка с ценой (когда цена съехала на строку ниже названия): "1 580 ₽", "=283.96", "590.00"
+    private val STANDALONE_PRICE_REGEX = Regex(
+        """^\s*(?:=\s*(\d+(?:[\s\u00A0]\d{3})*(?:[.,]\d{2})?)|(\d+(?:[\s\u00A0]\d{3})*[.,]\d{2})\s*(?:₽|руб\.?|р\.?)?|(\d+(?:[\s\u00A0]\d{3})*)\s*(?:₽|руб\.?))\s*$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    // Отдельная строка только с количеством под названием (например "×2", "x 2", "2 шт")
+    private val STANDALONE_QTY_LINE_REGEX = Regex(
+        """^\s*(?:[xх×*]\s*(\d{1,2})|(\d{1,2})\s*(?:шт\.?|порц\.?|[xх×*]))\s*$""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -188,6 +231,77 @@ object HeuristicReceiptParser : ReceiptParser {
                 continue
             }
 
+            // Двухстрочный формат доставок: "2 шт   380 ₽" или "×2   380.00"
+            val twoLineQtyTotal = TWO_LINE_QTY_TOTAL_REGEX.matchEntire(line)
+            if (twoLineQtyTotal != null && pendingItemName != null) {
+                val qty = (twoLineQtyTotal.groupValues[1].ifEmpty { twoLineQtyTotal.groupValues[2] }).toIntOrNull() ?: 1
+                val totalMinor = parseAmountMinor(twoLineQtyTotal.groupValues[3]) ?: 0L
+                if (totalMinor > 0L && qty in 1..50) {
+                    addClassifiedEntry(
+                        name = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(pendingItemName)),
+                        quantityMillis = qty * 1000,
+                        amountMinor = totalMinor,
+                        items = items,
+                        adjustments = adjustments,
+                    )
+                    pendingItemName = null
+                    continue
+                }
+            }
+
+            // Отдельная строка только с ценой под названием ("Пицца ×2" / "1 580 ₽")
+            val standalonePrice = if (pendingItemName != null) STANDALONE_PRICE_REGEX.matchEntire(line) else null
+            if (standalonePrice != null && pendingItemName != null) {
+                val rawAmt = listOf(1, 2, 3).firstNotNullOfOrNull { idx ->
+                    standalonePrice.groupValues[idx].takeIf { it.isNotEmpty() }
+                }
+                val totalMinor = rawAmt?.let(::parseAmountMinor)
+                if (totalMinor != null && totalMinor > 0L) {
+                    val (extractedName, qtyMillis) = extractNameAndQuantity(pendingItemName, totalMinor)
+                    val cleanName = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(extractedName))
+                    if (cleanName.any { it.isLetter() }) {
+                        addClassifiedEntry(
+                            name = cleanName,
+                            quantityMillis = qtyMillis,
+                            amountMinor = totalMinor,
+                            items = items,
+                            adjustments = adjustments,
+                        )
+                    }
+                    pendingItemName = null
+                    continue
+                }
+            }
+
+            // Табличная строка вида "Кола 3 120 360" или "Картофель фри 2 91.02 =182.04" (строгая проверка q * unit == total)
+            val tableMatch = TABLE_QTY_PRICE_TOTAL_REGEX.matchEntire(line)
+            if (tableMatch != null) {
+                val rawName = tableMatch.groupValues[1].trim()
+                val q = tableMatch.groupValues[2].toIntOrNull()
+                val unitMinor = parseAmountMinor(tableMatch.groupValues[3])
+                val totalMinor = parseAmountMinor(tableMatch.groupValues[4])
+                if (rawName.any { it.isLetter() } &&
+                    q != null && q in 2..50 &&
+                    unitMinor != null && unitMinor >= 500L &&
+                    totalMinor != null && totalMinor > 0L &&
+                    abs(q * unitMinor - totalMinor) <= q.toLong() * 2L
+                ) {
+                    val cleanName = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(rawName))
+                    if (cleanName.any { it.isLetter() }) {
+                        addClassifiedEntry(
+                            name = cleanName,
+                            quantityMillis = q * 1000,
+                            amountMinor = totalMinor,
+                            items = items,
+                            adjustments = adjustments,
+                        )
+                        pendingItemName = null
+                        pendingOrphanPriceMinor = null
+                        continue
+                    }
+                }
+            }
+
             // Однострочная позиция с ценой в конце
             val trailingMatch = TRAILING_PRICE_REGEX.matchEntire(line)
             val rawPriceToken = trailingMatch?.groupValues?.get(2)?.trim()
@@ -202,27 +316,8 @@ object HeuristicReceiptParser : ReceiptParser {
             if (parsedAmount != null && parsedAmount != 0L && rawLeft.any { it.isLetter() }) {
                 pendingItemName = null
                 pendingOrphanPriceMinor = null
-                val inlineQty = INLINE_QTY_REGEX.matchEntire(rawLeft)
-                val spaceQty = if (inlineQty == null) INLINE_QTY_SPACE_REGEX.matchEntire(rawLeft) else null
-                val (rawName, qtyMillis) = when {
-                    inlineQty != null -> {
-                        val q = inlineQty.groupValues[2].replace(',', '.').toDoubleOrNull() ?: 1.0
-                        inlineQty.groupValues[1].trim() to (q * 1000.0).roundToInt().coerceAtLeast(1)
-                    }
-                    spaceQty != null -> {
-                        val q = spaceQty.groupValues[2].toIntOrNull() ?: 1
-                        val unitMinor = parseAmountMinor(spaceQty.groupValues[3])
-                        if (q in 2..30 && unitMinor != null && abs(q * unitMinor - abs(parsedAmount)) <= 2L) {
-                            spaceQty.groupValues[1].trim() to (q * 1000)
-                        } else {
-                            rawLeft.trimEnd('=', '-', '—', ':') to 1000
-                        }
-                    }
-                    else -> {
-                        rawLeft.trimEnd('=', '-', '—', ':') to 1000
-                    }
-                }
-                val cleanName = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(rawName))
+                val (extractedName, qtyMillis) = extractNameAndQuantity(rawLeft, parsedAmount)
+                val cleanName = ReceiptTextCorrector.cleanItemName(stripTaxAndFormulaTail(extractedName))
                 if (cleanName.any { it.isLetter() }) {
                     addClassifiedEntry(
                         name = cleanName,
@@ -232,6 +327,8 @@ object HeuristicReceiptParser : ReceiptParser {
                         adjustments = adjustments,
                     )
                 }
+            } else if (pendingItemName != null && STANDALONE_QTY_LINE_REGEX.matches(line)) {
+                pendingItemName = "$pendingItemName $line"
             } else if (line.any { it.isLetter() } && line.length >= 2) {
                 // Если строка выше содержала цену-сироту ("HAC 16 163") — приклеиваем её к этому названию!
                 if (pendingOrphanPriceMinor != null) {
@@ -328,6 +425,83 @@ object HeuristicReceiptParser : ReceiptParser {
             .map { row ->
                 row.sortedBy { it.xMin }.joinToString(" ") { it.text.trim() }
             }
+    }
+
+    /**
+     * Извлекает название и точное количество (`quantityMillis`) из левой части товарной строки:
+     * 1) Явная формула `q * unitPrice` (включая `2 шт × 59.00`, `2.000 x 189.90`, `2+59.00`).
+     * 2) Табличная строка / проглоченный `*`: `Блюдо 2 91.02` или `Кола 3 120` (строго при `q * unit == total`).
+     * 3) Проглоченное `q*` при сохранённой цене за штуку: `Картофель фри HAC 91.02` при итоге `182.04` -> `q = 2`.
+     * 4) Суффикс/префикс количества в доставках и кафе: `Пицца ×2`, `Бургер (2 шт)`, `2 × Капучино`.
+     */
+    internal fun extractNameAndQuantity(rawLeft: String, totalMinor: Long): Pair<String, Int> {
+        val absTotal = abs(totalMinor)
+        val trimmed = rawLeft.trimEnd('=', '-', '—', ':', ' ')
+
+        // 1. Явная формула q * unitPrice
+        val inlineQty = INLINE_QTY_REGEX.matchEntire(trimmed)
+        if (inlineQty != null) {
+            val q = inlineQty.groupValues[2].replace(',', '.').toDoubleOrNull()
+            val unitRaw = inlineQty.groupValues[3].trimEnd('.', ',')
+            val unitMinor = parseAmountMinor(unitRaw)
+            val isPlusSeparator = trimmed.contains('+') && !trimmed.contains('*') && !trimmed.contains('×') && !trimmed.contains('x', ignoreCase = true) && !trimmed.contains('х', ignoreCase = true)
+            val mathValidForPlus = !isPlusSeparator || (q != null && unitMinor != null && abs((q * unitMinor).roundToLong() - absTotal) <= 5L)
+            if (q != null && q > 0.0 && q <= 100.0 && mathValidForPlus) {
+                val qtyMillis = (q * 1000.0).roundToInt().coerceAtLeast(1)
+                return inlineQty.groupValues[1].trim() to qtyMillis
+            }
+        }
+
+        // 2. Табличный формат или проглоченный '*': "Картофель фри 2 91.02" / "Кола 3 120"
+        val spaceQty = INLINE_QTY_SPACE_REGEX.matchEntire(trimmed)
+        if (spaceQty != null) {
+            val q = spaceQty.groupValues[2].toIntOrNull()
+            val unitMinor = parseAmountMinor(spaceQty.groupValues[3])
+            if (q != null && q in 2..50 && unitMinor != null && unitMinor >= 500L && abs(q * unitMinor - absTotal) <= q.toLong() * 2L) {
+                return spaceQty.groupValues[1].trim() to (q * 1000)
+            }
+        }
+
+        // 3. OCR проглотил "2*", но сохранил цену за штуку с копейками перед "=": "Станд Картофель фри HAC 91.02" при total=182.04
+        val unitOnly = TRAILING_UNIT_PRICE_REGEX.matchEntire(trimmed)
+        if (unitOnly != null) {
+            val unitMinor = parseAmountMinor(unitOnly.groupValues[2])
+            if (unitMinor != null && unitMinor >= 500L && absTotal >= unitMinor) {
+                val inferred = (absTotal + unitMinor / 2L) / unitMinor
+                if (inferred in 2L..50L && abs(inferred * unitMinor - absTotal) <= inferred * 2L) {
+                    return unitOnly.groupValues[1].trim() to (inferred.toInt() * 1000)
+                }
+                if (inferred == 1L && abs(unitMinor - absTotal) <= 2L) {
+                    return unitOnly.groupValues[1].trim() to 1000
+                }
+            }
+        }
+
+        // 4. Сначала убираем хвостовой НДС/мусор, затем проверяем суффиксы/префиксы доставок ("×2", "(2 шт)", "2 × ...")
+        val cleanedLeft = stripTaxAndFormulaTail(trimmed)
+
+        val prefixMul = PREFIX_MULTIPLIER_REGEX.matchEntire(cleanedLeft)
+        if (prefixMul != null) {
+            val q = prefixMul.groupValues[1].toIntOrNull()
+            val rest = prefixMul.groupValues[2].trim()
+            if (q != null && q in 2..50 && rest.any { it.isLetter() }) {
+                return rest to (q * 1000)
+            }
+        }
+
+        val suffixQty = SUFFIX_QTY_REGEX.matchEntire(cleanedLeft)
+        if (suffixQty != null) {
+            val qStr = listOf(2, 3, 4, 5).firstNotNullOfOrNull { idx ->
+                suffixQty.groupValues[idx].takeIf { it.isNotEmpty() }
+            }
+            val q = qStr?.toIntOrNull()
+            val baseName = suffixQty.groupValues[1].trimEnd(' ', '-', '—', ',', '(')
+            if (q != null && q in 2..50 && baseName.length >= 2 && baseName.any { it.isLetter() }) {
+                return baseName to (q * 1000)
+            }
+        }
+
+        return trimmed to 1000
     }
 
     private fun normalizeLine(raw: String): String {
