@@ -92,6 +92,7 @@ import com.razdeli.app.sync.AppUpdateState
 import com.razdeli.app.sync.RelaySyncState
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
+import com.razdeli.app.ui.components.RollingMoneyText
 import com.razdeli.app.ui.components.parseHexColor
 import com.razdeli.app.ui.heroui.HeroButton
 import com.razdeli.app.ui.heroui.HeroButtonVariant
@@ -1061,15 +1062,15 @@ private fun EditorialHeroStage(
             }
         }
 
-        // Гигантская табличная сумма прямо на холсте
+        // Гигантская табличная сумма прямо на холсте с эффектом Rolling Odometer
         val heroNumberColor = when {
             isAllBalanced -> hero.foreground
             suggestedBalance < 0L -> hero.danger
             suggestedBalance > 0L -> hero.success
             else -> hero.foreground
         }
-        FormattedMoneyText(
-            minor = if (isAllBalanced) totalSpentMinor else animatedBalance.roundToLong(),
+        RollingMoneyText(
+            minor = if (isAllBalanced) totalSpentMinor else suggestedBalance,
             withSign = !isAllBalanced && suggestedBalance != 0L,
             fontSize = 42.sp,
             fontWeight = FontWeight.ExtraBold,

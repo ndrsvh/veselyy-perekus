@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
 
     <!-- Однократная загрузка открытой локальной модели Gemma 4 E2B и E2EE-синк через Nostr -->
     <uses-permission android:name="android.permission.INTERNET" />

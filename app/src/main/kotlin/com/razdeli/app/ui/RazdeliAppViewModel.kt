@@ -57,6 +57,12 @@ data class SyncSheetState(
     val role: SyncSheetRole = SyncSheetRole.HOST,
 )
 
+data class ToastBanner(
+    val message: String,
+    val actionLabel: String? = null,
+    val onAction: (() -> Unit)? = null,
+)
+
 class RazdeliAppViewModel(
     val repository: RazdeliRepository,
     val nearby: NearbyRoomManager,
@@ -119,22 +125,27 @@ class RazdeliAppViewModel(
     private val _syncSheet = MutableStateFlow<SyncSheetState?>(null)
     val syncSheet: StateFlow<SyncSheetState?> = _syncSheet.asStateFlow()
 
-    private val _toast = MutableStateFlow<String?>(null)
-    val toast: StateFlow<String?> = _toast.asStateFlow()
+    private val _toast = MutableStateFlow<ToastBanner?>(null)
+    val toast: StateFlow<ToastBanner?> = _toast.asStateFlow()
     private var toastJob: Job? = null
 
-    private val _pendingReceiptImageUri = MutableStateFlow<android.net.Uri?>(null)
-    val pendingReceiptImageUri: StateFlow<android.net.Uri?> = _pendingReceiptImageUri.asStateFlow()
+    private val _pendingReceiptImageUris = MutableStateFlow<List<android.net.Uri>>(emptyList())
+    val pendingReceiptImageUris: StateFlow<List<android.net.Uri>> = _pendingReceiptImageUris.asStateFlow()
 
     fun openSharedReceiptImage(uri: android.net.Uri) {
-        _pendingReceiptImageUri.value = uri
+        openSharedReceiptImages(listOf(uri))
+    }
+
+    fun openSharedReceiptImages(uris: List<android.net.Uri>) {
+        if (uris.isEmpty()) return
+        _pendingReceiptImageUris.value = uris
         if (repository.profile.value != null && repository.activeGroupState.value != null) {
             navigateTo(AppScreen.AddReceipt(startManual = false), back = false)
         }
     }
 
-    fun consumePendingReceiptImage() {
-        _pendingReceiptImageUri.value = null
+    fun consumePendingReceiptImages() {
+        _pendingReceiptImageUris.value = emptyList()
     }
 
     init {
@@ -285,11 +296,26 @@ class RazdeliAppViewModel(
         showToast("Фото аватарки удалено")
     }
 
-    fun showToast(message: String) {
-        _toast.value = message
+    fun showToast(
+        message: String,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        _toast.value = ToastBanner(
+            message = message,
+            actionLabel = actionLabel,
+            onAction = if (onAction != null) {
+                {
+                    _toast.value = null
+                    toastJob?.cancel()
+                    onAction()
+                }
+            } else null,
+        )
         toastJob?.cancel()
+        val durationMs = if (onAction != null) 4600L else 2600L
         toastJob = viewModelScope.launch {
-            delay(2600)
+            delay(durationMs)
             _toast.value = null
         }
     }
@@ -463,10 +489,34 @@ class RazdeliAppViewModel(
         showToast(if (itemId == null) "Позиция добавлена" else "Позиция обновлена")
     }
 
-    fun deleteReceiptItem(receiptId: String, itemId: String) {
+    fun saveQuickExpense(
+        paidByMemberId: String,
+        title: String,
+        totalMinor: Long,
+        splitMemberIds: Set<String>,
+    ) {
         val gid = activeGroupState.value?.groupId ?: return
-        repository.deleteReceiptItem(gid, receiptId, itemId)
-        showToast("Позиция удалена")
+        val receiptId = repository.addQuickSplitExpense(gid, paidByMemberId, title, totalMinor, splitMemberIds)
+        if (receiptId != null) {
+            navigateTo(AppScreen.Home, back = true)
+            showToast("Расход «${title.trim().ifEmpty { "Общий расход" }}» добавлен")
+        }
+    }
+
+    fun deleteReceiptItem(receiptId: String, itemId: String) {
+        val state = activeGroupState.value ?: return
+        val receipt = state.receipts[receiptId] ?: return
+        val snapshotItems = receipt.items.toList()
+        val snapshotShares = receipt.sharesByItemId.mapValues { it.value.toMap() }
+        repository.deleteReceiptItem(state.groupId, receiptId, itemId)
+        showToast(
+            message = "Позиция удалена",
+            actionLabel = "Отменить",
+            onAction = {
+                repository.restoreReceiptItemsAndShares(state.groupId, receiptId, snapshotItems, snapshotShares)
+                showToast("Позиция восстановлена")
+            },
+        )
     }
 
     fun explodeReceiptItem(receiptId: String, itemId: String) {
@@ -501,9 +551,23 @@ class RazdeliAppViewModel(
     }
 
     fun splitUnassigned(receiptId: String) {
-        val gid = activeGroupState.value?.groupId ?: return
-        val count = repository.splitUnassignedEvenly(gid, receiptId)
-        showToast(if (count > 0) "Разделили $count поз. поровну" else "Все позиции уже отмечены")
+        val state = activeGroupState.value ?: return
+        val receipt = state.receipts[receiptId] ?: return
+        val snapshotItems = receipt.items.toList()
+        val snapshotShares = receipt.sharesByItemId.mapValues { it.value.toMap() }
+        val count = repository.splitUnassignedEvenly(state.groupId, receiptId)
+        if (count > 0) {
+            showToast(
+                message = "Разделили $count поз. поровну",
+                actionLabel = "Отменить",
+                onAction = {
+                    repository.restoreReceiptItemsAndShares(state.groupId, receiptId, snapshotItems, snapshotShares)
+                    showToast("Отменили распределение")
+                },
+            )
+        } else {
+            showToast("Все позиции уже отмечены")
+        }
     }
 
     fun toggleAdjustmentMode(receiptId: String, adjustmentId: String) {
@@ -513,8 +577,17 @@ class RazdeliAppViewModel(
 
     fun recordSettlement(fromMemberId: String, toMemberId: String, amountMinor: Long) {
         val gid = activeGroupState.value?.groupId ?: return
-        repository.recordSettlement(gid, fromMemberId, toMemberId, amountMinor)
-        showToast("Записали перевод ${MoneyMath.formatRubles(amountMinor)}")
+        val settlementId = repository.recordSettlement(gid, fromMemberId, toMemberId, amountMinor)
+        if (settlementId != null) {
+            showToast(
+                message = "Записали перевод ${MoneyMath.formatRubles(amountMinor)}",
+                actionLabel = "Отменить",
+                onAction = {
+                    repository.voidSettlement(gid, settlementId)
+                    showToast("Перевод отменён")
+                },
+            )
+        }
     }
 
     fun startHostingNearby() {

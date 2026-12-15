@@ -15,18 +15,60 @@ import kotlin.math.min
 data class AvatarSpec(
     val colorHex: String,
     val emoji: String? = null,
+    val sbpPhone: String? = null,
+    val sbpBank: String? = null,
 ) {
-    fun encode(): String = if (emoji.isNullOrBlank()) colorHex else "$colorHex|$emoji"
+    val hasSbp: Boolean
+        get() = !sbpPhone.isNullOrBlank() || !sbpBank.isNullOrBlank()
+
+    fun formatSbpBadge(): String? {
+        val bank = sbpBank?.trim().orEmpty()
+        val phone = sbpPhone?.trim().orEmpty()
+        return when {
+            bank.isNotEmpty() && phone.isNotEmpty() -> "$bank, $phone"
+            bank.isNotEmpty() -> bank
+            phone.isNotEmpty() -> phone
+            else -> null
+        }
+    }
+
+    fun encode(): String {
+        val cleanEmoji = emoji?.replace("|", "")?.trim().orEmpty()
+        val cleanPhone = sbpPhone?.replace("|", "")?.trim().orEmpty()
+        val cleanBank = sbpBank?.replace("|", "")?.trim().orEmpty()
+        return when {
+            cleanPhone.isNotEmpty() || cleanBank.isNotEmpty() ->
+                "$colorHex|$cleanEmoji|$cleanPhone|$cleanBank"
+            cleanEmoji.isNotEmpty() -> "$colorHex|$cleanEmoji"
+            else -> colorHex
+        }
+    }
 
     companion object {
         fun parse(raw: String): AvatarSpec {
-            val parts = raw.split('|', limit = 2)
+            val parts = raw.split('|')
             val color = parts.getOrNull(0).orEmpty().ifBlank { "#1A73E8" }
             val emoji = parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
-            return AvatarSpec(colorHex = color, emoji = emoji)
+            val phone = parts.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
+            val bank = parts.getOrNull(3)?.trim()?.takeIf { it.isNotEmpty() }
+            return AvatarSpec(
+                colorHex = color,
+                emoji = emoji,
+                sbpPhone = phone,
+                sbpBank = bank,
+            )
         }
     }
 }
+
+val SbpBankPresets = listOf(
+    "Т-Банк",
+    "Сбер",
+    "Альфа",
+    "ВТБ",
+    "Озон Банк",
+    "Яндекс Пэй",
+)
 
 val AvatarEmojiOptions = listOf(
     "🍕", "🍔", "🍣", "🌮", "🍜", "🍩", "☕", "🥤",

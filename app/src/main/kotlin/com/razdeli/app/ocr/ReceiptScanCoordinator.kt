@@ -15,6 +15,7 @@ import com.razdeli.app.data.ReceiptPhotoStore
 import com.razdeli.domain.ocr.FnsQrData
 import com.razdeli.domain.ocr.FnsQrParser
 import com.razdeli.domain.ocr.HeuristicReceiptParser
+import com.razdeli.domain.ocr.MultiFrameReceiptMerger
 import com.razdeli.domain.ocr.ParsedReceipt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -66,10 +67,62 @@ class ReceiptScanCoordinator(
             .build()
     )
 
-    fun createCaptureUri(): Uri {
+    fun createCaptureFile(): File {
         val dir = File(context.cacheDir, "captures").apply { mkdirs() }
-        val file = File(dir, "receipt_${System.currentTimeMillis()}.jpg")
-        return FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        return File(dir, "receipt_${System.currentTimeMillis()}.jpg")
+    }
+
+    fun uriForCaptureFile(file: File): Uri =
+        FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+
+    fun createCaptureUri(): Uri = uriForCaptureFile(createCaptureFile())
+
+    suspend fun scanMultipleImageUris(
+        uris: List<Uri>,
+        preferVlm: Boolean = true,
+        onProgress: (String) -> Unit = {},
+    ): ReceiptScanOutcome {
+        if (uris.isEmpty()) {
+            return ReceiptScanOutcome(
+                parsed = HeuristicReceiptParser.parse(emptyList(), null),
+                qrFound = false,
+                ocrModelsInstalled = ocrEngine.hasModels(),
+                usedLocalVlm = false,
+                usedManualCrop = false,
+                statusNote = "Нет кадров для распознавания",
+            )
+        }
+        if (uris.size == 1) {
+            return scanImageUri(uris.first(), preferVlm = preferVlm, onProgress = onProgress)
+        }
+        val outcomes = mutableListOf<ReceiptScanOutcome>()
+        uris.forEachIndexed { idx, u ->
+            onProgress("Разбираю кадр ${idx + 1} из ${uris.size}…")
+            outcomes += scanImageUri(
+                uri = u,
+                preferVlm = preferVlm,
+                onProgress = { msg -> onProgress("Кадр ${idx + 1}/${uris.size}: $msg") },
+            )
+        }
+        val merged = MultiFrameReceiptMerger.merge(outcomes.map { it.parsed })
+        val qrFound = outcomes.any { it.qrFound }
+        val usedVlm = outcomes.any { it.usedLocalVlm }
+        val note = when {
+            qrFound && merged.discrepancyMinor == 0L ->
+                "Склеено кадров: ${uris.size}, сумма сошлась с QR ФНС до копейки"
+            qrFound ->
+                "Склеено кадров: ${uris.size}, проверьте стык с контрольной суммой QR ФНС"
+            else ->
+                "Склеено кадров: ${uris.size} (${merged.items.size} поз.)"
+        }
+        return ReceiptScanOutcome(
+            parsed = merged,
+            qrFound = qrFound,
+            ocrModelsInstalled = outcomes.any { it.ocrModelsInstalled },
+            usedLocalVlm = usedVlm,
+            usedManualCrop = false,
+            statusNote = note,
+        )
     }
 
     suspend fun loadPreviewBitmap(uri: Uri, maxDimension: Int = 1400): Bitmap? = withContext(Dispatchers.IO) {

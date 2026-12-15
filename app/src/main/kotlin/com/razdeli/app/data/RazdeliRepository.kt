@@ -702,14 +702,21 @@ class RazdeliRepository(
         appendEventsInternal(groupId, listOf(ev), notifySync = true)
     }
 
-    fun recordSettlement(groupId: String, fromMemberId: String, toMemberId: String, amountMinor: Long, note: String = "") {
-        val me = _profile.value ?: return
-        if (amountMinor <= 0L) return
+    fun recordSettlement(
+        groupId: String,
+        fromMemberId: String,
+        toMemberId: String,
+        amountMinor: Long,
+        note: String = "",
+    ): String? {
+        val me = _profile.value ?: return null
+        if (amountMinor <= 0L) return null
+        val settlementId = UUID.randomUUID().toString()
         val ev = buildSignedEvent(
             groupId,
             me,
             EventPayload.SettlementRecorded(
-                settlementId = UUID.randomUUID().toString(),
+                settlementId = settlementId,
                 fromMemberId = fromMemberId,
                 toMemberId = toMemberId,
                 amountMinor = amountMinor,
@@ -718,6 +725,108 @@ class RazdeliRepository(
             ),
         )
         appendEventsInternal(groupId, listOf(ev), notifySync = true)
+        return settlementId
+    }
+
+    fun voidSettlement(groupId: String, settlementId: String) {
+        val me = _profile.value ?: return
+        val ev = buildSignedEvent(
+            groupId,
+            me,
+            EventPayload.SettlementVoided(settlementId = settlementId),
+        )
+        appendEventsInternal(groupId, listOf(ev), notifySync = true)
+    }
+
+    /**
+     * Быстрый расход без списка блюд (такси, билеты, аренда):
+     * создаёт чек из 1 позиции и сразу делит его поровну на выбранных участников.
+     */
+    fun addQuickSplitExpense(
+        groupId: String,
+        paidByMemberId: String,
+        title: String,
+        totalMinor: Long,
+        splitMemberIds: Set<String>,
+    ): String? {
+        val me = _profile.value ?: return null
+        if (totalMinor <= 0L) return null
+        val cleanTitle = title.trim().ifEmpty { "Общий расход" }
+        val receiptId = UUID.randomUUID().toString()
+        val itemId = UUID.randomUUID().toString()
+        val item = ReceiptItemData(
+            itemId = itemId,
+            name = cleanTitle,
+            quantityMillis = 1000,
+            totalMinor = totalMinor,
+        )
+        val events = mutableListOf<GroupEvent>()
+        events += buildSignedEvent(
+            groupId,
+            me,
+            EventPayload.ReceiptUpserted(
+                receiptId = receiptId,
+                paidByMemberId = paidByMemberId,
+                merchantName = cleanTitle,
+                purchasedAtMs = System.currentTimeMillis(),
+                items = listOf(item),
+                adjustments = emptyList(),
+            ),
+        )
+        for (uid in splitMemberIds) {
+            events += buildSignedEvent(
+                groupId,
+                me,
+                EventPayload.ItemShareSet(receiptId, itemId, uid, 1),
+            )
+        }
+        appendEventsInternal(groupId, events, notifySync = true)
+        return receiptId
+    }
+
+    /** Откатывает список позиций и/или доли чека к сохранённому снимку (для Undo). */
+    fun restoreReceiptItemsAndShares(
+        groupId: String,
+        receiptId: String,
+        previousItems: List<ReceiptItemData>,
+        previousSharesByItemId: Map<String, Map<String, Int>>,
+    ) {
+        val me = _profile.value ?: return
+        val receipt = _activeGroupState.value?.receipts?.get(receiptId) ?: return
+        val events = mutableListOf<GroupEvent>()
+        if (receipt.items != previousItems) {
+            events += buildSignedEvent(
+                groupId,
+                me,
+                EventPayload.ReceiptUpserted(
+                    receiptId = receipt.receiptId,
+                    paidByMemberId = receipt.paidByMemberId,
+                    merchantName = receipt.merchantName,
+                    purchasedAtMs = receipt.purchasedAtMs,
+                    items = previousItems,
+                    adjustments = receipt.adjustments,
+                ),
+            )
+        }
+        val allItemIds = (receipt.sharesByItemId.keys + previousSharesByItemId.keys).toSet()
+        for (itemId in allItemIds) {
+            val cur = receipt.sharesByItemId[itemId].orEmpty()
+            val prev = previousSharesByItemId[itemId].orEmpty()
+            val allMembers = (cur.keys + prev.keys).toSet()
+            for (uid in allMembers) {
+                val targetW = prev[uid] ?: 0
+                if ((cur[uid] ?: 0) != targetW) {
+                    events += buildSignedEvent(
+                        groupId,
+                        me,
+                        EventPayload.ItemShareSet(receiptId, itemId, uid, targetW),
+                    )
+                }
+            }
+        }
+        if (events.isNotEmpty()) {
+            appendEventsInternal(groupId, events, notifySync = true)
+        }
     }
 
     fun getAllGroupIds(): List<String> = synchronized(stateLock) {

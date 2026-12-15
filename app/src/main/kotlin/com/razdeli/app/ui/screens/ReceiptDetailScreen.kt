@@ -3,6 +3,7 @@ package com.razdeli.app.ui.screens
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -18,6 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -74,10 +77,12 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,16 +93,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.razdeli.app.ui.components.CelebrationPulseOverlay
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.ReceiptPhotoViewerDialog
+import com.razdeli.app.ui.components.RollingMoneyText
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import com.razdeli.app.ui.heroui.HeroButton
 import com.razdeli.app.ui.heroui.HeroButtonVariant
 import com.razdeli.app.ui.heroui.HeroCard
@@ -184,15 +196,11 @@ fun ReceiptDetailScreen(
     // Универсальная шторка позиции: (itemId, начальная вкладка: 0 = Кто ел, 1 = Позиция)
     var manageItemId by remember { mutableStateOf<String?>(null) }
     var manageItemInitialTab by remember { mutableIntStateOf(0) }
+    var onlyUnassignedFilter by remember(receiptId) { mutableStateOf(false) }
 
     val activeTotalMinor = bd?.memberConsumedMinor?.get(activeMarkerId) ?: 0L
-    val animatedActiveTotal by animateFloatAsState(
-        targetValue = activeTotalMinor.toFloat(),
-        animationSpec = tween(260),
-        label = "activeShareTotal",
-    )
-
     val unassignedCount = bd?.unassignedItemIds?.size ?: 0
+    val unassignedSet = remember(bd?.unassignedItemIds) { bd?.unassignedItemIds.orEmpty().toSet() }
     val doneCount = (receipt.items.size - unassignedCount).coerceAtLeast(0)
     val targetProgress = if (receipt.items.isNotEmpty()) doneCount.toFloat() / receipt.items.size else 1f
     val animatedProgress by animateFloatAsState(
@@ -200,6 +208,26 @@ fun ReceiptDetailScreen(
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "receiptProgress",
     )
+
+    // Микро-празднование в момент, когда чек дошёл до 100% разбора
+    var prevUnassigned by remember(receiptId) { mutableIntStateOf(unassignedCount) }
+    var celebrationCounter by remember(receiptId) { mutableIntStateOf(0) }
+    LaunchedEffect(unassignedCount) {
+        if (prevUnassigned > 0 && unassignedCount == 0 && receipt.items.isNotEmpty()) {
+            celebrationCounter++
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onlyUnassignedFilter = false
+        }
+        prevUnassigned = unassignedCount
+    }
+
+    val displayedItems = remember(receipt.items, onlyUnassignedFilter, unassignedSet) {
+        if (onlyUnassignedFilter && unassignedSet.isNotEmpty()) {
+            receipt.items.filter { it.itemId in unassignedSet }
+        } else {
+            receipt.items
+        }
+    }
 
     val habitPredictions = remember(state, receipt, presentMemberIds, smartHabitsEnabled) {
         if (smartHabitsEnabled) {
@@ -435,7 +463,7 @@ fun ReceiptDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // Компактные умные действия (если есть неразобранные или частично разобранные позиции)
+                // Компактные умные действия и фильтр «Только остаток»
                 if (habitPredictions.isNotEmpty() || unassignedCount > 0) {
                     item(key = "quick_actions") {
                         Row(
@@ -444,6 +472,22 @@ fun ReceiptDetailScreen(
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            if (unassignedCount in 1 until receipt.items.size) {
+                                HeroButton(
+                                    onClick = { onlyUnassignedFilter = !onlyUnassignedFilter },
+                                    color = if (onlyUnassignedFilter) HeroColor.PRIMARY else HeroColor.DEFAULT,
+                                    variant = if (onlyUnassignedFilter) HeroButtonVariant.SOLID else HeroButtonVariant.FLAT,
+                                    shape = CircleShape,
+                                    height = 36.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp),
+                                ) {
+                                    Text(
+                                        text = if (onlyUnassignedFilter) "Показать все (${receipt.items.size})" else "Только остаток ($unassignedCount)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
                             if (habitPredictions.isNotEmpty()) {
                                 HeroButton(
                                     onClick = onApplySmartHabits,
@@ -474,8 +518,14 @@ fun ReceiptDetailScreen(
                     }
                 }
 
-                // Позиции чека с учётом количества и простым управлением
-                items(receipt.items, key = { it.itemId }) { item ->
+                // Позиции чека с учётом количества, свайпами (+1 себе / На всех) и простым управлением
+                items(displayedItems, key = { it.itemId }) { item ->
+                    val swipeScope = rememberCoroutineScope()
+                    val density = LocalDensity.current
+                    val swipeThresholdPx = with(density) { 68.dp.toPx() }
+                    val maxSwipePx = with(density) { 96.dp.toPx() }
+                    val swipeOffset = remember(item.itemId) { Animatable(0f) }
+
                     val shares = receipt.sharesByItemId[item.itemId].orEmpty().filterValues { it > 0 }
                     val markerWeight = shares[activeMarkerId] ?: 0
                     val isSelected = markerWeight > 0
@@ -504,22 +554,90 @@ fun ReceiptDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(cardBg)
-                            .border(1.dp, borderColor, cardShape)
-                            .combinedClickable(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onToggleShareForMember(item.itemId, activeMarkerId)
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    manageItemInitialTab = 1
-                                    manageItemId = item.itemId
-                                },
-                            )
-                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                            .clip(cardShape),
                     ) {
+                        // Задник тактильного свайпа (вправо: +1 себе, влево: На всех)
+                        if (swipeOffset.value > 6f) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(hero.successFlat)
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                Text(
+                                    text = "+1 шт себе",
+                                    color = hero.success,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        } else if (swipeOffset.value < -6f) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(hero.content2)
+                                    .padding(horizontal = 18.dp),
+                                contentAlignment = Alignment.CenterEnd,
+                            ) {
+                                Text(
+                                    text = if (isPartiallyClaimed) "Остаток на всех" else "На всех",
+                                    color = hero.foreground,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .offset { IntOffset(swipeOffset.value.roundToInt(), 0) }
+                                .clip(cardShape)
+                                .background(cardBg)
+                                .border(1.dp, borderColor, cardShape)
+                                .pointerInput(item.itemId, activeMarkerId) {
+                                    detectHorizontalDragGestures(
+                                        onDragEnd = {
+                                            val cur = swipeOffset.value
+                                            swipeScope.launch {
+                                                if (cur >= swipeThresholdPx) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onAdjustShare(item.itemId, activeMarkerId, 1)
+                                                } else if (cur <= -swipeThresholdPx) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                    onSplitSingleItemEvenly(item.itemId)
+                                                }
+                                                swipeOffset.animateTo(0f, spring(0.75f, Spring.StiffnessMedium))
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            swipeScope.launch {
+                                                swipeOffset.animateTo(0f, spring(0.75f, Spring.StiffnessMedium))
+                                            }
+                                        },
+                                        onHorizontalDrag = { change, dragAmount ->
+                                            change.consume()
+                                            swipeScope.launch {
+                                                val next = (swipeOffset.value + dragAmount * 0.75f).coerceIn(-maxSwipePx, maxSwipePx)
+                                                swipeOffset.snapTo(next)
+                                            }
+                                        },
+                                    )
+                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onToggleShareForMember(item.itemId, activeMarkerId)
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        manageItemInitialTab = 1
+                                        manageItemId = item.itemId
+                                    },
+                                )
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                        ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -728,6 +846,7 @@ fun ReceiptDetailScreen(
                                 }
                             }
                         }
+                        }
                     }
                 }
 
@@ -887,8 +1006,8 @@ fun ReceiptDetailScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = hero.foregroundMuted,
                     )
-                    FormattedMoneyText(
-                        minor = animatedActiveTotal.toLong(),
+                    RollingMoneyText(
+                        minor = activeTotalMinor,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = hero.foreground,
@@ -923,6 +1042,8 @@ fun ReceiptDetailScreen(
                 }
             }
         }
+
+        CelebrationPulseOverlay(triggerKey = celebrationCounter)
     }
 
     // 1. УНИВЕРСАЛЬНАЯ ШТОРКА ПОЗИЦИИ («Кто ел» + «Позиция»)

@@ -25,7 +25,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -82,6 +84,7 @@ import com.razdeli.app.data.AvatarEmojiOptions
 import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.LocalAvatarPhotoStore
 import com.razdeli.app.data.LocalProfile
+import com.razdeli.app.data.SbpBankPresets
 import com.razdeli.app.data.ThemeMode
 import com.razdeli.app.ocr.LocalModelManager
 import com.razdeli.app.ocr.LocalModelStatus
@@ -881,6 +884,8 @@ fun AvatarEditorSheet(
     var name by remember(memberId, initialName) { mutableStateOf(initialName) }
     var colorHex by remember(memberId, initialAvatarEncoded) { mutableStateOf(initialSpec.colorHex) }
     var emoji by remember(memberId, initialAvatarEncoded) { mutableStateOf(initialSpec.emoji) }
+    var sbpPhone by remember(memberId, initialAvatarEncoded) { mutableStateOf(initialSpec.sbpPhone.orEmpty()) }
+    var sbpBank by remember(memberId, initialAvatarEncoded) { mutableStateOf(initialSpec.sbpBank.orEmpty()) }
 
     val photoStore = LocalAvatarPhotoStore.current
     val hasPhoto = photoStore?.hasPhoto(memberId) == true
@@ -973,6 +978,53 @@ fun AvatarEditorSheet(
                 placeholder = "Введите имя",
             )
 
+            // Реквизиты СБП (синхронизируются с друзьями в комнате для быстрого перевода)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "Реквизиты для СБП (видны друзьям в расчётах)",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = hero.foregroundMuted,
+                )
+                HeroInput(
+                    value = sbpPhone,
+                    onValueChange = { sbpPhone = it },
+                    label = "Телефон для перевода",
+                    placeholder = "+7 999 123-45-67",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SbpBankPresets.forEach { bank ->
+                        val picked = sbpBank.equals(bank, ignoreCase = true)
+                        Surface(
+                            shape = CircleShape,
+                            color = if (picked) hero.primary else hero.content2,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (picked) hero.primary else hero.divider,
+                            ),
+                            onClick = { sbpBank = if (picked) "" else bank },
+                        ) {
+                            Text(
+                                text = bank,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (picked) hero.primaryForeground else hero.foreground,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                }
+                HeroInput(
+                    value = sbpBank,
+                    onValueChange = { sbpBank = it },
+                    label = "Банк (или введите свой)",
+                    placeholder = "Например, Т-Банк или Сбер",
+                )
+            }
+
             // Эмодзи-персонажи
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
@@ -1056,7 +1108,13 @@ fun AvatarEditorSheet(
                 onClick = {
                     val cleanName = name.trim()
                     if (cleanName.isNotEmpty()) {
-                        onSave(cleanName, AvatarSpec(colorHex, emoji).encode())
+                        val encoded = AvatarSpec(
+                            colorHex = colorHex,
+                            emoji = emoji,
+                            sbpPhone = sbpPhone.trim().ifEmpty { null },
+                            sbpBank = sbpBank.trim().ifEmpty { null },
+                        ).encode()
+                        onSave(cleanName, encoded)
                     }
                 },
                 enabled = name.isNotBlank(),

@@ -539,6 +539,8 @@ fun ExpressiveWavyProgress(
 @Composable
 fun DynamicIslandToast(
     message: String?,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -555,12 +557,17 @@ fun DynamicIslandToast(
         Surface(
             color = scheme.inverseSurface,
             contentColor = scheme.inverseOnSurface,
-            shape = RoundedCornerShape(16.dp),
+            shape = CircleShape,
             shadowElevation = 6.dp,
             tonalElevation = 4.dp,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(
+                    start = 16.dp,
+                    end = if (actionLabel != null && onAction != null) 8.dp else 16.dp,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -575,7 +582,23 @@ fun DynamicIslandToast(
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
+                if (actionLabel != null && onAction != null) {
+                    Surface(
+                        shape = CircleShape,
+                        color = scheme.inverseOnSurface.copy(alpha = 0.16f),
+                        onClick = onAction,
+                    ) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = scheme.inverseOnSurface,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
             }
         }
     }

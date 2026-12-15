@@ -67,6 +67,7 @@ import com.razdeli.app.ui.RazdeliAppViewModel
 import com.razdeli.app.ui.SyncSheetRole
 import com.razdeli.app.ui.SyncSheetTab
 import com.razdeli.app.ui.components.DynamicIslandToast
+import com.razdeli.app.ui.components.ReceiptCameraDialog
 import com.razdeli.app.ui.screens.AddReceiptScreen
 import com.razdeli.app.ui.screens.HomeScreen
 import com.razdeli.app.ui.screens.LocalAiModelSheet
@@ -209,7 +210,8 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val showAiSheet by viewModel.showAiSheet.collectAsState()
     val syncSheet by viewModel.syncSheet.collectAsState()
     val toast by viewModel.toast.collectAsState()
-    val pendingReceiptImageUri by viewModel.pendingReceiptImageUri.collectAsState()
+    val pendingReceiptImageUris by viewModel.pendingReceiptImageUris.collectAsState()
+    var showHomeCameraDialog by remember { mutableStateOf(false) }
 
     val modelFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -318,14 +320,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
                     onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
                     onQuickScanCamera = {
-                        runCatching {
-                            val uri = scanCoordinator.createCaptureUri()
-                            quickCaptureUri = uri
-                            quickCameraLauncher.launch(uri)
-                        }.onFailure {
-                            viewModel.showToast("Камера недоступна, выберите фото из галереи")
-                            viewModel.navigateTo(AppScreen.AddReceipt(startManual = false), back = false)
-                        }
+                        showHomeCameraDialog = true
                     },
                     onQuickPickGallery = {
                         quickGalleryLauncher.launch(
@@ -399,12 +394,13 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                 is AppScreen.AddReceipt -> AddReceiptScreen(
                     myMemberId = profile?.memberId,
                     groupState = groupState,
+                    presentMemberIds = presentIds,
                     coordinator = scanCoordinator,
                     localModelState = localModelState,
                     startManual = current.startManual,
                     editReceiptId = current.editReceiptId,
-                    initialImageUri = pendingReceiptImageUri,
-                    onConsumeInitialImage = viewModel::consumePendingReceiptImage,
+                    initialImageUris = pendingReceiptImageUris,
+                    onConsumeInitialImages = viewModel::consumePendingReceiptImages,
                     onOpenAiSheet = viewModel::openAiSheet,
                     onBack = {
                         if (current.editReceiptId != null) {
@@ -415,6 +411,9 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     },
                     onSave = { paidBy, merchant, items, adjustments, editId, photoUri ->
                         viewModel.saveReceipt(paidBy, merchant, items, adjustments, editId, photoUri)
+                    },
+                    onSaveQuickExpense = { paidBy, title, totalMinor, splitIds ->
+                        viewModel.saveQuickExpense(paidBy, title, totalMinor, splitIds)
                     },
                 )
 
@@ -466,13 +465,32 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
             }
         }
 
+        val activeToast = toast
         DynamicIslandToast(
-            message = toast ?: nearbyState.lastMessage?.takeIf { syncSheet == null && nearbyState.connectedPeers.isNotEmpty() },
+            message = activeToast?.message ?: nearbyState.lastMessage?.takeIf { syncSheet == null && nearbyState.connectedPeers.isNotEmpty() },
+            actionLabel = activeToast?.actionLabel,
+            onAction = activeToast?.onAction,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 10.dp),
+                .padding(top = 10.dp, start = 16.dp, end = 16.dp),
         )
+
+        if (showHomeCameraDialog) {
+            ReceiptCameraDialog(
+                coordinator = scanCoordinator,
+                onDismiss = { showHomeCameraDialog = false },
+                onPickFromGallery = {
+                    quickGalleryLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onCapturedUris = { uris ->
+                    showHomeCameraDialog = false
+                    viewModel.openSharedReceiptImages(uris)
+                },
+            )
+        }
     }
 
     val currentSheet = syncSheet
