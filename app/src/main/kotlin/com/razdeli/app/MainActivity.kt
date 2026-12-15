@@ -1,5 +1,6 @@
 package com.razdeli.app
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -10,9 +11,13 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -225,6 +230,18 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val pendingReceiptImageUris by viewModel.pendingReceiptImageUris.collectAsState()
     var showHomeCameraDialog by remember { mutableStateOf(false) }
 
+    val homeDocScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(res.data)
+            val uris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+            if (uris.isNotEmpty()) {
+                viewModel.openSharedReceiptImages(uris)
+            }
+        }
+    }
+
     val modelFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -332,7 +349,25 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
                     onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
                     onQuickScanCamera = {
-                        showHomeCameraDialog = true
+                        val activity = context as? Activity
+                        if (activity == null) {
+                            showHomeCameraDialog = true
+                        } else {
+                            val opts = GmsDocumentScannerOptions.Builder()
+                                .setGalleryImportAllowed(true)
+                                .setPageLimit(5)
+                                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                                .build()
+                            GmsDocumentScanning.getClient(opts)
+                                .getStartScanIntent(activity)
+                                .addOnSuccessListener { sender ->
+                                    homeDocScannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                                }
+                                .addOnFailureListener {
+                                    showHomeCameraDialog = true
+                                }
+                        }
                     },
                     onQuickPickGallery = {
                         quickGalleryLauncher.launch(

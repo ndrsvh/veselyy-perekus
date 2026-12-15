@@ -1,12 +1,17 @@
 package com.razdeli.app.ui.screens
 
+import android.app.Activity
 import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -50,6 +55,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Crop
+import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Layers
@@ -335,6 +341,42 @@ fun AddReceiptScreen(
         }
     }
 
+    val docScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(res.data)
+            val uris = scanResult?.pages?.map { it.imageUri }.orEmpty()
+            if (uris.isNotEmpty()) {
+                processImageUris(uris)
+            }
+        }
+    }
+
+    fun launchSmartDocumentScanner() {
+        val activity = context as? Activity
+        if (activity == null) {
+            showCameraDialog = true
+            return
+        }
+        val options = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(5)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(options)
+            .getStartScanIntent(activity)
+            .addOnSuccessListener { intentSender ->
+                docScannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+            }
+            .addOnFailureListener {
+                cameraMultiFrameInitial = false
+                cameraAppendMode = false
+                showCameraDialog = true
+            }
+    }
+
     LaunchedEffect(initialImageUris) {
         if (initialImageUris.isNotEmpty()) {
             val copy = initialImageUris.toList()
@@ -528,9 +570,9 @@ fun AddReceiptScreen(
                                             text = if (scanning) {
                                                 scanProgressText
                                             } else if (localModelState.isReadyAndEnabled) {
-                                                "Встроенная камера ловит QR ФНС в реальном времени, а локальная ${localModelState.modelName} разбирает позиции офлайн."
+                                                "Умный скан выпрямляет чек и убирает тени, а PP-OCRv5 и локальная ${localModelState.modelName} разбирают позиции офлайн."
                                             } else {
-                                                "Встроенная камера сама ловит QR ФНС и умеет склеивать длинные чеки из нескольких кадров. Без интернета."
+                                                "Умный скан сам выравнивает перспективу и убирает тени, а встроенный PP-OCRv5 разбирает позиции прямо на телефоне. Без интернета."
                                             },
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = hero.foregroundMuted,
@@ -550,20 +592,16 @@ fun AddReceiptScreen(
                                     if (!scanning) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         HeroButton(
-                                            onClick = {
-                                                cameraMultiFrameInitial = false
-                                                cameraAppendMode = false
-                                                showCameraDialog = true
-                                            },
+                                            onClick = ::launchSmartDocumentScanner,
                                             color = HeroColor.PRIMARY,
                                             variant = HeroButtonVariant.SOLID,
                                             shape = CircleShape,
                                             height = 52.dp,
                                             modifier = Modifier.fillMaxWidth(),
                                         ) {
-                                            Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(20.dp))
+                                            Icon(Icons.Rounded.DocumentScanner, contentDescription = null, modifier = Modifier.size(20.dp))
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Сфотографировать чек", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                            Text("Умный скан (ровный чек)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                                         }
 
                                         Row(
@@ -572,7 +610,7 @@ fun AddReceiptScreen(
                                         ) {
                                             HeroButton(
                                                 onClick = {
-                                                    cameraMultiFrameInitial = true
+                                                    cameraMultiFrameInitial = false
                                                     cameraAppendMode = false
                                                     showCameraDialog = true
                                                 },
@@ -582,9 +620,9 @@ fun AddReceiptScreen(
                                                 height = 46.dp,
                                                 modifier = Modifier.weight(1f),
                                             ) {
-                                                Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Icon(Icons.Rounded.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Длинный чек", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                Text("Быстрая камера", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                             }
                                             HeroButton(
                                                 onClick = {
@@ -602,6 +640,23 @@ fun AddReceiptScreen(
                                                 Spacer(modifier = Modifier.width(6.dp))
                                                 Text("Из галереи", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                             }
+                                        }
+
+                                        HeroButton(
+                                            onClick = {
+                                                cameraMultiFrameInitial = true
+                                                cameraAppendMode = false
+                                                showCameraDialog = true
+                                            },
+                                            color = HeroColor.DEFAULT,
+                                            variant = HeroButtonVariant.BORDERED,
+                                            shape = CircleShape,
+                                            height = 42.dp,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Icon(Icons.Rounded.Layers, contentDescription = null, modifier = Modifier.size(17.dp))
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text("Длинный чек (несколько кадров)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                         }
                                     }
                                 }

@@ -26,18 +26,21 @@ sealed interface OcrRunResult {
 }
 
 /**
- * Офлайн-движок кириллического PaddleOCR (PP-OCRv3 mobile det + PP-OCRv5 eslav mobile rec)
+ * Офлайн-движок кириллического PaddleOCR (PP-OCRv5 mobile det + PP-OCRv5 eslav mobile rec)
  * поверх ONNX Runtime Mobile.
  *
  * Умная предобработка для реальных российских термочеков:
- * 1) Оценка угла наклона чека по линейной регрессии широких строк и физический поворот (deskew) до кропа.
- * 2) Адаптивная нормализация контраста (percentile stretch) каждого текстового фрагмента.
- * 3) Умная склейка фрагментов цены без пережатия длинных строк (maxW = 1280).
+ * 1) Автоматическое обновление моделей при апдейте APK (версионный маркер).
+ * 2) Оценка угла наклона чека по линейной регрессии широких строк и физический поворот (deskew) до кропа.
+ * 3) Адаптивная нормализация контраста (percentile stretch) каждого текстового фрагмента + второй проход
+ *    с выравниванием контраста для выцветших термочеков.
+ * 4) Умная склейка фрагментов цены без пережатия длинных строк (maxW = 1280).
  */
 class PaddleOcrEngine(context: Context) {
 
     private val appContext = context.applicationContext
     private val modelsDir = File(appContext.filesDir, "ocr_models").apply { mkdirs() }
+    private val versionMarkerFile = File(modelsDir, "models_version.txt")
     private val detFile = File(modelsDir, "det.onnx")
     private val recFile = File(modelsDir, "rec_cyrillic.onnx")
     private val dictFile = File(modelsDir, "cyrillic_dict.txt")
@@ -53,19 +56,95 @@ class PaddleOcrEngine(context: Context) {
     }
 
     private fun ensureModelsExtracted() {
+        val currentVersion = runCatching { versionMarkerFile.readText().trim() }.getOrNull()
+        val forceOverwrite = currentVersion != MODELS_VERSION
         val assetFiles = listOf(
             "ocr_models/det.onnx" to detFile,
             "ocr_models/rec_cyrillic.onnx" to recFile,
             "ocr_models/cyrillic_dict.txt" to dictFile,
         )
+        var allOk = true
         for ((assetPath, target) in assetFiles) {
-            if (target.isFile && target.length() > 0L) continue
-            runCatching {
+            if (!forceOverwrite && target.isFile && target.length() > 0L) continue
+            val ok = runCatching {
                 appContext.assets.open(assetPath).use { input ->
                     target.outputStream().use { output -> input.copyTo(output) }
                 }
+            }.isSuccess
+            if (!ok) allOk = false
+        }
+        if (allOk && forceOverwrite) {
+            runCatching { versionMarkerFile.writeText(MODELS_VERSION) }
+            // Сбросим открытые ONNX-сессии, если версии моделей обновились на лету
+            runCatching { detSession?.close() }
+            runCatching { recSession?.close() }
+            detSession = null
+            recSession = null
+        }
+    }
+
+    companion object {
+        private const val MODELS_VERSION = "ppocrv5_det_eslav_rec_v2"
+    }
+
+    /**
+     * Второй проход с контрастной очисткой фона выцветшего термочека:
+     * растягивает гистограмму яркости (3–92 перцентили) и мягко отбеливает серую бумагу.
+     */
+    @Synchronized
+    fun recognizeContrastBoosted(bitmap: Bitmap): OcrRunResult {
+        val boosted = enhanceThermalReceipt(bitmap)
+        return try {
+            recognize(boosted)
+        } finally {
+            if (boosted !== bitmap) boosted.recycle()
+        }
+    }
+
+    private fun enhanceThermalReceipt(src: Bitmap): Bitmap {
+        val w = src.width
+        val h = src.height
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+
+        val hist = IntArray(256)
+        val lum = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val l = (77 * ((p ushr 16) and 0xFF) + 150 * ((p ushr 8) and 0xFF) + 29 * (p and 0xFF)) ushr 8
+            lum[i] = l
+            hist[l]++
+        }
+        val total = pixels.size
+        val lowTarget = (total * 0.025f).toInt()
+        val highTarget = (total * 0.88f).toInt()
+        var acc = 0
+        var low = 0
+        var high = 255
+        for (i in 0..255) {
+            acc += hist[i]
+            if (acc >= lowTarget) {
+                low = i
+                break
             }
         }
+        acc = 0
+        for (i in 0..255) {
+            acc += hist[i]
+            if (acc >= highTarget) {
+                high = i
+                break
+            }
+        }
+        val span = (high - low).coerceAtLeast(32)
+        val out = IntArray(pixels.size)
+        for (i in pixels.indices) {
+            var v = ((lum[i] - low) * 255 / span).coerceIn(0, 255)
+            // Усиливаем тёмный шрифт и подчищаем серый фон термобумаги
+            if (v > 210) v = 255 else if (v < 135) v = (v * 0.78f).toInt().coerceAtLeast(0)
+            out[i] = (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
     }
 
     @Synchronized

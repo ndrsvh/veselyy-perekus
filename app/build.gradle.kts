@@ -11,8 +11,8 @@ android {
     applicationId = "com.razdeli.app"
     minSdk = 26
     targetSdk = 36
-    versionCode = 8
-    versionName = "1.4.1"
+    versionCode = 9
+    versionName = "1.5.0"
     ndk {
       abiFilters += listOf("arm64-v8a")
     }
@@ -80,6 +80,7 @@ dependencies {
   implementation(libs.kotlinx.serialization.json)
   implementation(libs.play.services.nearby)
   implementation(libs.mlkit.barcode.scanning)
+  implementation(libs.mlkit.document.scanner)
   implementation(libs.okhttp)
   implementation(libs.androidx.work.runtime.ktx)
   implementation(libs.androidx.camera.core)

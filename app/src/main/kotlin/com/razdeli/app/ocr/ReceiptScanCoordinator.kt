@@ -17,6 +17,7 @@ import com.razdeli.domain.ocr.FnsQrParser
 import com.razdeli.domain.ocr.HeuristicReceiptParser
 import com.razdeli.domain.ocr.MultiFrameReceiptMerger
 import com.razdeli.domain.ocr.ParsedReceipt
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -159,11 +160,29 @@ class ReceiptScanCoordinator(
                 fullBitmap
             }
 
-            onProgress(if (hasCrop) "Считываю выделенную область…" else "Считываю текст с чека…")
+            onProgress(if (hasCrop) "Считываю выделенную область (PP-OCRv5)…" else "Считываю текст с чека (PP-OCRv5)…")
             val ocrRes = ocrEngine.recognize(workBitmap)
-            val heuristicParsed = when (ocrRes) {
+            var heuristicParsed = when (ocrRes) {
                 is OcrRunResult.Success -> HeuristicReceiptParser.parse(ocrRes.boxes, qrData)
                 else -> HeuristicReceiptParser.parse(emptyList(), qrData)
+            }
+
+            // Второй проход с контрастной очисткой термочека, если 1-й проход не сошёлся с QR или пустой
+            val shouldBoostRetry = ocrRes is OcrRunResult.Success &&
+                ((qrData != null && (heuristicParsed.discrepancyMinor ?: 1L) != 0L) || heuristicParsed.items.isEmpty())
+            if (shouldBoostRetry) {
+                onProgress("Усиливаю контраст и перепроверяю чек…")
+                val boostRes = ocrEngine.recognizeContrastBoosted(workBitmap)
+                if (boostRes is OcrRunResult.Success) {
+                    val boostParsed = HeuristicReceiptParser.parse(boostRes.boxes, qrData)
+                    val curErr = heuristicParsed.discrepancyMinor?.let(::abs) ?: Long.MAX_VALUE
+                    val newErr = boostParsed.discrepancyMinor?.let(::abs) ?: Long.MAX_VALUE
+                    val isBetter = (newErr < curErr && boostParsed.items.isNotEmpty()) ||
+                        (newErr == curErr && boostParsed.items.size > heuristicParsed.items.size)
+                    if (isBetter) {
+                        heuristicParsed = boostParsed
+                    }
+                }
             }
             val rawLines = heuristicParsed.rawLines
 
@@ -212,12 +231,12 @@ class ReceiptScanCoordinator(
                     val cropTag = if (hasCrop) "По выделенной области: " else ""
                     val note = when {
                         qrData != null && heuristicParsed.discrepancyMinor == 0L ->
-                            "${cropTag}OCR и QR ФНС сошлись до копейки"
+                            "${cropTag}PP-OCRv5 и контрольная сумма QR сошлись до копейки"
                         qrData != null ->
-                            "${cropTag}QR ФНС найден, проверьте строки (для чистых названий загрузите Gemma 4)"
+                            "${cropTag}Контрольная сумма QR считана (PP-OCRv5), проверьте строки"
                         heuristicParsed.items.isNotEmpty() ->
-                            "${cropTag}Распознано быстрым OCR (для лучшего качества загрузите Gemma 4)"
-                        else -> "Текст не распознан, выделите область точнее или введите позиции вручную"
+                            "${cropTag}Распознано офлайн PP-OCRv5"
+                        else -> "Текст не распознан, попробуйте «Умный скан» или выделите область"
                     }
                     ReceiptScanOutcome(
                         parsed = heuristicParsed,
