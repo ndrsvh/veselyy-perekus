@@ -8,6 +8,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.razdeli.app.data.AppSkin
 import com.razdeli.app.ui.heroui.HeroAccentPreset
 import com.razdeli.app.ui.heroui.HeroPalette
 import com.razdeli.app.ui.heroui.LocalHeroPalette
@@ -119,10 +120,11 @@ private fun HeroPalette.toRazdeliColors(): RazdeliColors = RazdeliColors(
 @Composable
 fun RazdeliTheme(
     darkTheme: Boolean = true,
-    accentPreset: HeroAccentPreset = HeroAccentPreset.BLUE,
+    accentPreset: HeroAccentPreset = HeroAccentPreset.ZINC,
+    skin: AppSkin = AppSkin.OBSIDIAN_PAPER,
     content: @Composable () -> Unit,
 ) {
-    val heroPalette = buildHeroPalette(darkTheme = darkTheme, accent = accentPreset)
+    val heroPalette = buildHeroPalette(darkTheme = darkTheme, accent = accentPreset, skin = skin)
     val materialScheme = heroPalette.toMaterialColorScheme()
     val razdeliColors = heroPalette.toRazdeliColors()
 

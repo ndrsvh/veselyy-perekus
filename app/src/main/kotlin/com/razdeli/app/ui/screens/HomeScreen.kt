@@ -4,15 +4,21 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -85,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -92,22 +99,27 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.razdeli.app.data.AppSkin
 import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.GroupListItem
+import com.razdeli.app.data.HomeHeroStyle
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.sync.AppUpdateState
 import com.razdeli.app.sync.BankAppLauncher
 import com.razdeli.app.sync.RelaySyncState
+import com.razdeli.app.ui.components.AmbientBackdropCanvas
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.RollingMoneyText
 import com.razdeli.app.ui.components.parseHexColor
+import com.razdeli.app.ui.components.rememberTiltSensorState
 import com.razdeli.app.ui.heroui.HeroButton
 import com.razdeli.app.ui.heroui.HeroButtonVariant
 import com.razdeli.app.ui.heroui.HeroCard
@@ -119,6 +131,7 @@ import com.razdeli.app.ui.theme.AvatarPaletteHex
 import com.razdeli.domain.balance.BalanceSummary
 import com.razdeli.domain.balance.MemberBreakdownCalculator
 import com.razdeli.domain.balance.OptimalSettlementSolver
+import com.razdeli.domain.balance.ReceiptCategorizer
 import com.razdeli.domain.crdt.GroupState
 import com.razdeli.domain.crdt.MemberState
 import com.razdeli.domain.crdt.ReceiptState
@@ -163,7 +176,11 @@ private fun applyRoomEmojiPrefix(currentName: String, emoji: String): String {
     return if (emoji.isBlank()) stripped else "$emoji $stripped"
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    ExperimentalSharedTransitionApi::class,
+)
 @Composable
 fun HomeScreen(
     profile: LocalProfile?,
@@ -177,6 +194,9 @@ fun HomeScreen(
     appUpdateState: AppUpdateState = AppUpdateState(1, "1.0"),
     onInstallUpdate: () -> Unit = {},
     localAiReady: Boolean,
+    homeHeroStyle: HomeHeroStyle = HomeHeroStyle.TITANIUM_CARD,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onOpenSettings: () -> Unit,
     onOpenAiSheet: () -> Unit,
     onTogglePresence: (String) -> Unit,
@@ -277,18 +297,36 @@ fun HomeScreen(
     }
     val presentCount = state.members.keys.count { it in presentMemberIds }
 
-    Scaffold(
+    val isRoomBalanced = optimalTransferCount == 0 && suggestedBalance == 0L
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = hero.background,
-        topBar = {
-            TopAppBar(
-                scrollBehavior = scrollBehavior,
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = hero.background,
-                    scrolledContainerColor = hero.content1,
-                ),
+            .background(hero.background)
+    ) {
+        AmbientBackdropCanvas(
+            primaryGlow = when {
+                hero.skin == AppSkin.NOTHING_MONO -> hero.ambientGlow
+                isRoomBalanced -> hero.success
+                suggestedBalance < 0L -> hero.ambientGlow
+                else -> hero.ambientGlow
+            },
+            secondaryGlow = if (isRoomBalanced) hero.ambientGlow else hero.ambientGlowSecondary,
+            intensity = if (homeHeroStyle == HomeHeroStyle.EDITORIAL_GLOW) 1.2f else 0.92f,
+        )
+
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = Color.Transparent,
+            topBar = {
+                TopAppBar(
+                    scrollBehavior = scrollBehavior,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = hero.content1.copy(alpha = 0.94f),
+                    ),
                 title = {
                     Surface(
                         shape = CircleShape,
@@ -512,17 +550,30 @@ fun HomeScreen(
                     }
                 }
 
-                // 1. БЕСКАРТОЧНАЯ ТИПОГРАФИЧЕСКАЯ СЦЕНА (Apple Wallet × Revolut Ultra)
-                item(key = "editorial_hero") {
-                    EditorialHeroStage(
-                        suggestedMember = suggestedMember,
-                        suggestedBalance = suggestedBalance,
-                        totalSpentMinor = totalSpentMinor,
-                        receiptCount = sortedReceipts.size,
-                        transferCount = optimalTransferCount,
-                        onOpenSettle = onOpenSettle,
-                        onOpenSync = onOpenSync,
-                    )
+                // 1. ГЛАВНЫЙ БЛОК КОМНАТЫ: Титановая карта (гироскоп + блик) или Чистая сцена с Ambient Glow
+                item(key = "home_hero_stage") {
+                    when (homeHeroStyle) {
+                        HomeHeroStyle.TITANIUM_CARD -> TitaniumRoomPassCard(
+                            roomName = state.name.ifEmpty { "Весёлый перекус" },
+                            members = sortedMembers,
+                            suggestedMember = suggestedMember,
+                            suggestedBalance = suggestedBalance,
+                            totalSpentMinor = totalSpentMinor,
+                            receiptCount = sortedReceipts.size,
+                            transferCount = optimalTransferCount,
+                            onOpenSettle = onOpenSettle,
+                            onOpenSync = onOpenSync,
+                        )
+                        HomeHeroStyle.EDITORIAL_GLOW -> EditorialHeroStage(
+                            suggestedMember = suggestedMember,
+                            suggestedBalance = suggestedBalance,
+                            totalSpentMinor = totalSpentMinor,
+                            receiptCount = sortedReceipts.size,
+                            transferCount = optimalTransferCount,
+                            onOpenSettle = onOpenSettle,
+                            onOpenSync = onOpenSync,
+                        )
+                    }
                 }
 
                 // 2. ЕДИНАЯ ИНТЕРАКТИВНАЯ ЛЕНТА УЧАСТНИКОВ «ЗА СТОЛОМ» (заменяет кружки + дублирующую таблицу)
@@ -759,6 +810,8 @@ fun HomeScreen(
                                 members = state.members,
                                 summary = summary,
                                 myMemberId = profile?.memberId,
+                                sharedTransitionScope = sharedTransitionScope,
+                                animatedVisibilityScope = animatedVisibilityScope,
                                 onClick = { onOpenReceipt(receipt.receiptId) },
                             )
                         }
@@ -831,14 +884,14 @@ fun HomeScreen(
                     )
             )
 
-            // iOS 26 Парящий остров навигации + отдельная круглая кнопка-затвор камеры
+            // Liquid Glass парящий остров навигации + отдельная круглая кнопка-затвор камеры
             val islandBorderBrush = if (hero.isDark) {
                 Brush.verticalGradient(
-                    listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.06f))
+                    listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))
                 )
             } else {
                 Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.09f), Color.Black.copy(alpha = 0.04f))
+                    listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.04f))
                 )
             }
 
@@ -851,7 +904,7 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Стеклянная пилюля навигации
+                // Стеклянная пилюля навигации с верхним зеркальным бликом
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -863,7 +916,7 @@ fun HomeScreen(
                             spotColor = Color.Black.copy(alpha = if (hero.isDark) 0.82f else 0.16f),
                         )
                         .clip(CircleShape)
-                        .background(if (hero.isDark) Color(0xEC141418) else Color(0xF5FFFFFF))
+                        .background(hero.dockBackground)
                         .border(1.dp, islandBorderBrush, CircleShape),
                 ) {
                     Row(
@@ -931,6 +984,7 @@ fun HomeScreen(
                 }
             }
         }
+    }
     }
 
     // Шторка управления комнатами в стиле HeroUI
@@ -1467,6 +1521,318 @@ fun HomeScreen(
 }
 
 /**
+ * Титановая карта-пропуск комнаты в стиле Apple Card × Revolut Metal:
+ * живой 3D-наклон от гироскопа, подвижный металлический specular-блик,
+ * стек аватарок компании, Rolling Odometer баланс и 2 контрастные кнопки.
+ */
+@Composable
+private fun TitaniumRoomPassCard(
+    roomName: String,
+    members: List<MemberState>,
+    suggestedMember: MemberState?,
+    suggestedBalance: Long,
+    totalSpentMinor: Long,
+    receiptCount: Int,
+    transferCount: Int,
+    onOpenSettle: () -> Unit,
+    onOpenSync: () -> Unit,
+) {
+    val hero = HeroTheme.colors
+    val density = LocalDensity.current.density
+    val rawTilt by rememberTiltSensorState(enabled = true)
+    val tiltX by animateFloatAsState(
+        targetValue = rawTilt.x,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "titaniumTiltX",
+    )
+    val tiltY by animateFloatAsState(
+        targetValue = rawTilt.y,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
+        label = "titaniumTiltY",
+    )
+
+    val isAllBalanced = transferCount == 0 && suggestedBalance == 0L
+    val cardShape = RoundedCornerShape(28.dp)
+
+    val cardGradient = when (hero.skin) {
+        AppSkin.TITANIUM_BLUE -> listOf(
+            Color(0xFF1D2C49),
+            Color(0xFF111A2D),
+            Color(0xFF0A101D),
+        )
+        AppSkin.NOTHING_MONO -> listOf(
+            Color(0xFF191919),
+            Color(0xFF0F0F0F),
+            Color(0xFF070707),
+        )
+        AppSkin.OBSIDIAN_PAPER -> if (hero.isDark) {
+            listOf(
+                Color(0xFF1F2028),
+                Color(0xFF131319),
+                Color(0xFF0B0B0F),
+            )
+        } else {
+            // Тёмный тёплый титан на светлой бумаге даёт максимальный флагманский контраст
+            listOf(
+                Color(0xFF232220),
+                Color(0xFF161513),
+                Color(0xFF0F0E0D),
+            )
+        }
+    }
+
+    val glareColor = when (hero.skin) {
+        AppSkin.TITANIUM_BLUE -> Color(0xFF93C5FD)
+        AppSkin.NOTHING_MONO -> Color(0xFFFFFFFF)
+        AppSkin.OBSIDIAN_PAPER -> Color(0xFFFFFFFF)
+    }
+
+    val rimBrush = Brush.linearGradient(
+        colors = listOf(
+            glareColor.copy(alpha = 0.34f),
+            glareColor.copy(alpha = 0.10f),
+            glareColor.copy(alpha = 0.04f),
+            glareColor.copy(alpha = 0.18f),
+        )
+    )
+
+    val statusDotColor = when {
+        hero.skin == AppSkin.NOTHING_MONO && !isAllBalanced -> Color(0xFFEF4444)
+        isAllBalanced || suggestedMember == null -> Color(0xFF34D399)
+        else -> Color(0xFFFB7185)
+    }
+
+    val cardNumberColor = when {
+        isAllBalanced -> Color(0xFFFAFAFC)
+        suggestedBalance < 0L -> Color(0xFFFB7185)
+        suggestedBalance > 0L -> Color(0xFF34D399)
+        else -> Color(0xFFFAFAFC)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp, bottom = 2.dp)
+            .graphicsLayer {
+                rotationY = tiltX * 5.0f
+                rotationX = -tiltY * 3.8f
+                cameraDistance = 14f * density
+            }
+            .shadow(
+                elevation = if (hero.isDark) 24.dp else 18.dp,
+                shape = cardShape,
+                ambientColor = Color.Black.copy(alpha = if (hero.isDark) 0.78f else 0.28f),
+                spotColor = Color.Black.copy(alpha = if (hero.isDark) 0.85f else 0.34f),
+            )
+            .clip(cardShape)
+            .background(Brush.linearGradient(cardGradient))
+            .border(1.dp, rimBrush, cardShape)
+    ) {
+        // Живой металлический specular-блик, реагирующий на гироскоп
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@Canvas
+            val cx = w * (0.28f + tiltX * 0.32f)
+            val cy = h * (0.18f + tiltY * 0.28f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        glareColor.copy(alpha = 0.17f),
+                        glareColor.copy(alpha = 0.06f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(cx, cy),
+                    radius = w * 0.72f,
+                ),
+                radius = w * 0.72f,
+                center = Offset(cx, cy),
+            )
+            // Вторичное нижнее отражение металла
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        statusDotColor.copy(alpha = 0.11f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(w * 0.88f, h * 0.92f),
+                    radius = w * 0.52f,
+                ),
+                radius = w * 0.52f,
+                center = Offset(w * 0.88f, h * 0.92f),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            // Верхняя строка: бейдж очереди и стек аватарок компании
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
+                        if (isAllBalanced || suggestedMember == null) {
+                            Text(
+                                text = "ВСЕ В РАСЧЁТЕ",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.9.sp,
+                                color = Color(0xFFFAFAFC),
+                                maxLines = 1,
+                            )
+                        } else {
+                            Text(
+                                text = "ОЧЕРЕДЬ",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.8.sp,
+                                color = Color(0xFFA1A1AA),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = suggestedMember.displayName,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFAFAFC),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // Стек аватарок компании на карте
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy((-7).dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    members.take(3).forEach { m ->
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xFF141419))
+                                .padding(1.5.dp),
+                        ) {
+                            MemberAvatar(
+                                name = m.displayName,
+                                colorHex = m.avatarColorHex,
+                                size = 24.dp,
+                                memberId = m.memberId,
+                            )
+                        }
+                    }
+                    if (members.size > 3) {
+                        Box(
+                            modifier = Modifier
+                                .size(27.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .border(1.5.dp, Color(0xFF141419), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "+${members.size - 3}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFFAFAFC),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Главная сумма (Rolling Odometer) и сводка
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                RollingMoneyText(
+                    minor = if (isAllBalanced) totalSpentMinor else suggestedBalance,
+                    withSign = !isAllBalanced && suggestedBalance != 0L,
+                    fontSize = 38.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = cardNumberColor,
+                )
+                Text(
+                    text = if (receiptCount > 0) {
+                        "$roomName, всего ${MoneyMath.formatRubles(totalSpentMinor)} за ${formatReceiptsCountRu(receiptCount)}"
+                    } else {
+                        "$roomName — добавьте первый чек"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFA1A1AA),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            // 2 контрастные пилюли действий прямо на карте
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onOpenSettle,
+                    shape = CircleShape,
+                    color = Color(0xFFFAFAFC),
+                    contentColor = Color(0xFF09090B),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = if (transferCount > 0) "Закрыть ${formatTransfersCountRu(transferCount)}" else "Взаиморасчёты",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Surface(
+                    onClick = onOpenSync,
+                    shape = CircleShape,
+                    color = Color.White.copy(alpha = 0.09f),
+                    contentColor = Color(0xFFFAFAFC),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.20f)),
+                    modifier = Modifier.height(42.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 18.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "Пригласить",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
  * Бескарточная типографическая сцена Apple Wallet × Revolut Ultra:
  * гигантская сумма и кто платит прямо на чистом OLED/светлом холсте + ровно 2 чёткие кнопки.
  */
@@ -1772,15 +2138,19 @@ private fun UnifiedTableParticipantsStrip(
 }
 
 /**
- * Карточка чека в стиле Apple Wallet × Revolut Ultra:
- * чёткая сумма и статус сверху, перекрывающийся стек аватарок участников и прогресс-бар разметки снизу.
+ * Карточка чека v2.0:
+ * иконка авто-категории, чёткая сумма и «твоя доля», перекрывающийся стек аватарок,
+ * плавный прогресс-бар разметки и Shared-Element переход в экран чека.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun EditorialReceiptCard(
     receipt: ReceiptState,
     members: Map<String, MemberState>,
     summary: BalanceSummary,
     myMemberId: String?,
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onClick: () -> Unit,
 ) {
     val hero = HeroTheme.colors
@@ -1793,6 +2163,9 @@ private fun EditorialReceiptCard(
     val isComplete = unassigned == 0 && totalItems > 0
     val myShare = myMemberId?.let { bd?.memberConsumedMinor?.get(it) ?: 0L } ?: 0L
     val dateText = remember(receipt.purchasedAtMs) { formatReceiptDateFast(receipt.purchasedAtMs) }
+    val category = remember(receipt.receiptId, receipt.merchantName, receipt.items) {
+        ReceiptCategorizer.categorize(receipt)
+    }
 
     // Участники, которые уже отметились в этом чеке (или плательщик, если пока пусто)
     val participantMembers = remember(bd, members, receipt.paidByMemberId) {
@@ -1805,36 +2178,68 @@ private fun EditorialReceiptCard(
         if (resolved.isNotEmpty()) resolved else listOfNotNull(members[receipt.paidByMemberId])
     }
 
+    val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "receipt_card_${receipt.receiptId}"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow) },
+            )
+        }
+    } else {
+        Modifier
+    }
+
     HeroCard(
+        modifier = sharedMod,
         onClick = onClick,
         shape = RoundedCornerShape(22.dp),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(15.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(
+                Row(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
                 ) {
-                    Text(
-                        text = receipt.merchantName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = hero.foreground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = "Платил $payerName, $dateText",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = hero.foregroundMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(hero.content2)
+                            .border(1.dp, hero.divider, RoundedCornerShape(13.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = category.emoji,
+                            fontSize = 18.sp,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = receipt.merchantName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = hero.foreground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "Платил $payerName, $dateText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = hero.foregroundMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(10.dp))
@@ -1851,7 +2256,7 @@ private fun EditorialReceiptCard(
                     )
                     val statusText = when {
                         unassigned > 0 -> "Осталось $unassigned"
-                        myShare > 0L -> "вы ${MoneyMath.formatRubles(myShare)}"
+                        myShare > 0L -> "твоя доля ${MoneyMath.formatRubles(myShare)}"
                         else -> "Разобран"
                     }
                     val statusColor = if (unassigned > 0) hero.warning else hero.success

@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.razdeli.app.ocr.ReceiptScanCoordinator
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -139,7 +141,11 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
             CompositionLocalProvider(LocalAvatarPhotoStore provides avatarStore) {
-                RazdeliTheme(darkTheme = isDark, accentPreset = settings.heroAccent) {
+                RazdeliTheme(
+                    darkTheme = isDark,
+                    accentPreset = settings.heroAccent,
+                    skin = settings.appSkin,
+                ) {
                     val surfaceArgb = MaterialTheme.colorScheme.surface.toArgb()
                     LaunchedEffect(surfaceArgb) {
                         window.setBackgroundDrawable(ColorDrawable(surfaceArgb))
@@ -219,6 +225,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val context = LocalContext.current
@@ -340,220 +347,230 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        AnimatedContent(
-            targetState = screen,
-            transitionSpec = {
-                val springSpec = spring<IntOffset>(
-                    dampingRatio = 0.90f,
-                    stiffness = Spring.StiffnessMediumLow,
-                )
-                if (isBack) {
-                    (slideInHorizontally(springSpec) { -it / 5 } +
-                        scaleIn(initialScale = 0.97f, animationSpec = tween(220)) +
-                        fadeIn(animationSpec = tween(180))) togetherWith
-                        (slideOutHorizontally(springSpec) { it / 3 } +
-                            fadeOut(animationSpec = tween(160)))
-                } else {
-                    (slideInHorizontally(springSpec) { it / 3 } +
-                        fadeIn(animationSpec = tween(200))) togetherWith
-                        (slideOutHorizontally(springSpec) { -it / 5 } +
-                            scaleOut(targetScale = 0.97f, animationSpec = tween(220)) +
-                            fadeOut(animationSpec = tween(180)))
+        SharedTransitionLayout {
+            val sharedScope = this
+            AnimatedContent(
+                targetState = screen,
+                transitionSpec = {
+                    val springSpec = spring<IntOffset>(
+                        dampingRatio = 0.90f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    )
+                    if (isBack) {
+                        (slideInHorizontally(springSpec) { -it / 5 } +
+                            scaleIn(initialScale = 0.97f, animationSpec = tween(220)) +
+                            fadeIn(animationSpec = tween(180))) togetherWith
+                            (slideOutHorizontally(springSpec) { it / 3 } +
+                                fadeOut(animationSpec = tween(160)))
+                    } else {
+                        (slideInHorizontally(springSpec) { it / 3 } +
+                            fadeIn(animationSpec = tween(200))) togetherWith
+                            (slideOutHorizontally(springSpec) { -it / 5 } +
+                                scaleOut(targetScale = 0.97f, animationSpec = tween(220)) +
+                                fadeOut(animationSpec = tween(180)))
+                    }
+                },
+                label = "screenTransition",
+            ) { current ->
+                when (current) {
+                    AppScreen.Onboarding -> OnboardingScreen(
+                        onStart = { name, colorHex, groupName, withDemo ->
+                            viewModel.completeOnboarding(name, colorHex, groupName, withDemo)
+                        },
+                        onJoinFriendRoom = { name, colorHex ->
+                            viewModel.joinFriendRoomFromOnboarding(name, colorHex)
+                        },
+                    )
+
+                    AppScreen.Home -> HomeScreen(
+                        profile = profile,
+                        groups = groups,
+                        groupState = groupState,
+                        balanceSummary = balanceSummary,
+                        presentMemberIds = presentIds,
+                        nearbyPeersCount = nearbyState.connectedPeers.size,
+                        relaySyncState = relaySyncState,
+                        lanPeersCount = lanSyncState.peers.size,
+                        appUpdateState = appUpdateState,
+                        onInstallUpdate = viewModel::installAppUpdate,
+                        localAiReady = localModelState.isReadyAndEnabled,
+                        homeHeroStyle = settings.homeHeroStyle,
+                        sharedTransitionScope = sharedScope,
+                        animatedVisibilityScope = this@AnimatedContent,
+                        onOpenSettings = { viewModel.navigateTo(AppScreen.Settings, back = false) },
+                        onOpenAiSheet = viewModel::openAiSheet,
+                        onTogglePresence = viewModel::togglePresence,
+                        onSelectGroup = viewModel::selectGroup,
+                        onCreateGroup = viewModel::createNewGroup,
+                        onRenameGroup = viewModel::renameGroup,
+                        onDeleteGroup = viewModel::deleteGroup,
+                        archivedGroupIds = settings.archivedGroupIds,
+                        onToggleGroupArchived = viewModel::toggleGroupArchived,
+                        onSyncNow = { viewModel.syncNow(forceFullPull = true) },
+                        onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
+                        onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
+                        onQuickScanCamera = ::launchSmartQuickScanner,
+                        onQuickPickGallery = {
+                            quickGalleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onOpenManualReceipt = { viewModel.navigateTo(AppScreen.AddReceipt(startManual = true), back = false) },
+                        onOpenManualReceiptForPayer = { winnerId ->
+                            viewModel.navigateTo(AppScreen.AddReceipt(startManual = false, initialPaidByMemberId = winnerId), back = false)
+                        },
+                        onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
+                        onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.AUTO, SyncSheetRole.HOST) },
+                        onAddMember = viewModel::addManualMember,
+                        onUpdateMember = viewModel::updateMember,
+                        onMergeMembers = viewModel::mergeMembers,
+                        onUpdateMemberSbp = viewModel::updateMemberSbp,
+                        onCopyToast = viewModel::showToast,
+                        onPickMemberPhoto = viewModel::setMemberAvatarPhoto,
+                        onDeleteMemberPhoto = viewModel::deleteMemberAvatarPhoto,
+                    )
+
+                    is AppScreen.ReceiptDetail -> ReceiptDetailScreen(
+                        receiptId = current.receiptId,
+                        myMemberId = profile?.memberId,
+                        myDisplayName = profile?.displayName ?: "вы",
+                        groupState = groupState,
+                        balanceSummary = balanceSummary,
+                        presentMemberIds = presentIds,
+                        smartHabitsEnabled = settings.smartHabitsEnabled,
+                        hasSavedPhoto = viewModel.photoStore.hasPhoto(current.receiptId),
+                        onLoadPhoto = { viewModel.photoStore.loadBitmap(current.receiptId) },
+                        sharedTransitionScope = sharedScope,
+                        animatedVisibilityScope = this@AnimatedContent,
+                        onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                        onEditReceipt = {
+                            viewModel.navigateTo(
+                                AppScreen.AddReceipt(startManual = true, editReceiptId = current.receiptId),
+                                back = false,
+                            )
+                        },
+                        onDeleteReceipt = { viewModel.deleteReceipt(current.receiptId) },
+                        onApplySmartHabits = { viewModel.applySmartHabits(current.receiptId) },
+                        onToggleShareForMember = { itemId, memberId ->
+                            viewModel.toggleShareForMember(current.receiptId, itemId, memberId)
+                        },
+                        onSplitSingleItemEvenly = { itemId ->
+                            viewModel.splitSingleItemEvenly(current.receiptId, itemId)
+                        },
+                        onClearItemShares = { itemId ->
+                            viewModel.clearItemShares(current.receiptId, itemId)
+                        },
+                        onAdjustShare = { itemId, memberId, delta ->
+                            viewModel.adjustShare(current.receiptId, itemId, memberId, delta)
+                        },
+                        onSplitUnassigned = { viewModel.splitUnassigned(current.receiptId) },
+                        onUpdateReceiptMeta = { merchant, paidBy ->
+                            viewModel.updateReceiptMeta(current.receiptId, merchant, paidBy)
+                        },
+                        onUpsertItem = { itemId, name, qtyMillis, totalMinor ->
+                            viewModel.upsertReceiptItem(current.receiptId, itemId, name, qtyMillis, totalMinor)
+                        },
+                        onDeleteItem = { itemId ->
+                            viewModel.deleteReceiptItem(current.receiptId, itemId)
+                        },
+                        onExplodeItem = { itemId ->
+                            viewModel.explodeReceiptItem(current.receiptId, itemId)
+                        },
+                        onUpsertAdjustment = { adjId, title, kind, amountMinor ->
+                            viewModel.upsertReceiptAdjustment(current.receiptId, adjId, title, kind, amountMinor)
+                        },
+                        onDeleteAdjustment = { adjId ->
+                            viewModel.deleteReceiptAdjustment(current.receiptId, adjId)
+                        },
+                        onToggleAdjustmentMode = { adjId -> viewModel.toggleAdjustmentMode(current.receiptId, adjId) },
+                        onOpenSyncHost = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
+                        onOpenSyncGuest = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
+                        onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
+                    )
+
+                    is AppScreen.AddReceipt -> AddReceiptScreen(
+                        myMemberId = profile?.memberId,
+                        groupState = groupState,
+                        presentMemberIds = presentIds,
+                        coordinator = scanCoordinator,
+                        localModelState = localModelState,
+                        startManual = current.startManual,
+                        editReceiptId = current.editReceiptId,
+                        initialPaidByMemberId = current.initialPaidByMemberId,
+                        initialImageUris = pendingReceiptImageUris,
+                        onConsumeInitialImages = viewModel::consumePendingReceiptImages,
+                        onOpenAiSheet = viewModel::openAiSheet,
+                        onBack = {
+                            if (current.editReceiptId != null) {
+                                viewModel.navigateTo(AppScreen.ReceiptDetail(current.editReceiptId), back = true)
+                            } else {
+                                viewModel.navigateTo(AppScreen.Home, back = true)
+                            }
+                        },
+                        onSave = { paidBy, merchant, items, adjustments, editId, photoUri ->
+                            viewModel.saveReceipt(paidBy, merchant, items, adjustments, editId, photoUri)
+                        },
+                        onSaveQuickExpense = { paidBy, title, totalMinor, splitIds ->
+                            viewModel.saveQuickExpense(paidBy, title, totalMinor, splitIds)
+                        },
+                    )
+
+                    AppScreen.Settle -> SettleScreen(
+                        myMemberId = profile?.memberId,
+                        groupState = groupState,
+                        balanceSummary = balanceSummary,
+                        initialRoundTo10 = settings.roundTransfersTo10,
+                        onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                        onOpenReceipt = { rid -> viewModel.navigateTo(AppScreen.ReceiptDetail(rid), back = false) },
+                        onRecordTransfer = viewModel::recordSettlement,
+                        onUpdateMemberSbp = viewModel::updateMemberSbp,
+                        onCopyToast = viewModel::showToast,
+                    )
+
+                    AppScreen.Settings -> SettingsScreen(
+                        profile = profile,
+                        settings = settings,
+                        localModelState = localModelState,
+                        relaySyncState = relaySyncState,
+                        lanSyncState = lanSyncState,
+                        appUpdateState = appUpdateState,
+                        onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
+                        onUpdateProfile = viewModel::updateMyProfile,
+                        onUpdateSbp = { phone, bank ->
+                            profile?.memberId?.let { id -> viewModel.updateMemberSbp(id, phone, bank) }
+                        },
+                        onCopyToast = viewModel::showToast,
+                        onPickProfilePhoto = { uri ->
+                            profile?.memberId?.let { id -> viewModel.setMemberAvatarPhoto(id, uri) }
+                        },
+                        onDeleteProfilePhoto = {
+                            profile?.memberId?.let { id -> viewModel.deleteMemberAvatarPhoto(id) }
+                        },
+                        onSetThemeMode = viewModel::setThemeMode,
+                        onSetAppSkin = viewModel::setAppSkin,
+                        onSetHomeHeroStyle = viewModel::setHomeHeroStyle,
+                        onSetHeroAccent = viewModel::setHeroAccent,
+                        onSetRoundTo10 = viewModel::setRoundTransfersTo10,
+                        onSetSmartHabits = viewModel::setSmartHabitsEnabled,
+                        onSetRelaySyncEnabled = { enabled -> viewModel.setRelaySyncEnabled(context, enabled) },
+                        onSetLanSyncEnabled = viewModel::setLanSyncEnabled,
+                        onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
+                        onUpdateRelayUrls = viewModel::updateRelayUrls,
+                        onResetRelayUrls = viewModel::resetRelayUrls,
+                        onSyncNow = { viewModel.syncNow(forceFullPull = true) },
+                        onCheckForUpdates = viewModel::checkForAppUpdates,
+                        onInstallUpdate = viewModel::installAppUpdate,
+                        onOpenAiSheet = viewModel::openAiSheet,
+                        onExportFile = {
+                            viewModel.exportActiveGroupBytes()?.let { (name, bytes) ->
+                                RazdeliFileShare.shareBundleFile(context, name, bytes)
+                            }
+                        },
+                        onImportFile = {
+                            filePicker.launch(arrayOf("application/octet-stream", "*/*"))
+                        },
+                    )
                 }
-            },
-            label = "screenTransition",
-        ) { current ->
-            when (current) {
-                AppScreen.Onboarding -> OnboardingScreen(
-                    onStart = { name, colorHex, groupName, withDemo ->
-                        viewModel.completeOnboarding(name, colorHex, groupName, withDemo)
-                    },
-                    onJoinFriendRoom = { name, colorHex ->
-                        viewModel.joinFriendRoomFromOnboarding(name, colorHex)
-                    },
-                )
-
-                AppScreen.Home -> HomeScreen(
-                    profile = profile,
-                    groups = groups,
-                    groupState = groupState,
-                    balanceSummary = balanceSummary,
-                    presentMemberIds = presentIds,
-                    nearbyPeersCount = nearbyState.connectedPeers.size,
-                    relaySyncState = relaySyncState,
-                    lanPeersCount = lanSyncState.peers.size,
-                    appUpdateState = appUpdateState,
-                    onInstallUpdate = viewModel::installAppUpdate,
-                    localAiReady = localModelState.isReadyAndEnabled,
-                    onOpenSettings = { viewModel.navigateTo(AppScreen.Settings, back = false) },
-                    onOpenAiSheet = viewModel::openAiSheet,
-                    onTogglePresence = viewModel::togglePresence,
-                    onSelectGroup = viewModel::selectGroup,
-                    onCreateGroup = viewModel::createNewGroup,
-                    onRenameGroup = viewModel::renameGroup,
-                    onDeleteGroup = viewModel::deleteGroup,
-                    archivedGroupIds = settings.archivedGroupIds,
-                    onToggleGroupArchived = viewModel::toggleGroupArchived,
-                    onSyncNow = { viewModel.syncNow(forceFullPull = true) },
-                    onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
-                    onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
-                    onQuickScanCamera = ::launchSmartQuickScanner,
-                    onQuickPickGallery = {
-                        quickGalleryLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    onOpenManualReceipt = { viewModel.navigateTo(AppScreen.AddReceipt(startManual = true), back = false) },
-                    onOpenManualReceiptForPayer = { winnerId ->
-                        viewModel.navigateTo(AppScreen.AddReceipt(startManual = false, initialPaidByMemberId = winnerId), back = false)
-                    },
-                    onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
-                    onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.AUTO, SyncSheetRole.HOST) },
-                    onAddMember = viewModel::addManualMember,
-                    onUpdateMember = viewModel::updateMember,
-                    onMergeMembers = viewModel::mergeMembers,
-                    onUpdateMemberSbp = viewModel::updateMemberSbp,
-                    onCopyToast = viewModel::showToast,
-                    onPickMemberPhoto = viewModel::setMemberAvatarPhoto,
-                    onDeleteMemberPhoto = viewModel::deleteMemberAvatarPhoto,
-                )
-
-                is AppScreen.ReceiptDetail -> ReceiptDetailScreen(
-                    receiptId = current.receiptId,
-                    myMemberId = profile?.memberId,
-                    myDisplayName = profile?.displayName ?: "вы",
-                    groupState = groupState,
-                    balanceSummary = balanceSummary,
-                    presentMemberIds = presentIds,
-                    smartHabitsEnabled = settings.smartHabitsEnabled,
-                    hasSavedPhoto = viewModel.photoStore.hasPhoto(current.receiptId),
-                    onLoadPhoto = { viewModel.photoStore.loadBitmap(current.receiptId) },
-                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
-                    onEditReceipt = {
-                        viewModel.navigateTo(
-                            AppScreen.AddReceipt(startManual = true, editReceiptId = current.receiptId),
-                            back = false,
-                        )
-                    },
-                    onDeleteReceipt = { viewModel.deleteReceipt(current.receiptId) },
-                    onApplySmartHabits = { viewModel.applySmartHabits(current.receiptId) },
-                    onToggleShareForMember = { itemId, memberId ->
-                        viewModel.toggleShareForMember(current.receiptId, itemId, memberId)
-                    },
-                    onSplitSingleItemEvenly = { itemId ->
-                        viewModel.splitSingleItemEvenly(current.receiptId, itemId)
-                    },
-                    onClearItemShares = { itemId ->
-                        viewModel.clearItemShares(current.receiptId, itemId)
-                    },
-                    onAdjustShare = { itemId, memberId, delta ->
-                        viewModel.adjustShare(current.receiptId, itemId, memberId, delta)
-                    },
-                    onSplitUnassigned = { viewModel.splitUnassigned(current.receiptId) },
-                    onUpdateReceiptMeta = { merchant, paidBy ->
-                        viewModel.updateReceiptMeta(current.receiptId, merchant, paidBy)
-                    },
-                    onUpsertItem = { itemId, name, qtyMillis, totalMinor ->
-                        viewModel.upsertReceiptItem(current.receiptId, itemId, name, qtyMillis, totalMinor)
-                    },
-                    onDeleteItem = { itemId ->
-                        viewModel.deleteReceiptItem(current.receiptId, itemId)
-                    },
-                    onExplodeItem = { itemId ->
-                        viewModel.explodeReceiptItem(current.receiptId, itemId)
-                    },
-                    onUpsertAdjustment = { adjId, title, kind, amountMinor ->
-                        viewModel.upsertReceiptAdjustment(current.receiptId, adjId, title, kind, amountMinor)
-                    },
-                    onDeleteAdjustment = { adjId ->
-                        viewModel.deleteReceiptAdjustment(current.receiptId, adjId)
-                    },
-                    onToggleAdjustmentMode = { adjId -> viewModel.toggleAdjustmentMode(current.receiptId, adjId) },
-                    onOpenSyncHost = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
-                    onOpenSyncGuest = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
-                    onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
-                )
-
-                is AppScreen.AddReceipt -> AddReceiptScreen(
-                    myMemberId = profile?.memberId,
-                    groupState = groupState,
-                    presentMemberIds = presentIds,
-                    coordinator = scanCoordinator,
-                    localModelState = localModelState,
-                    startManual = current.startManual,
-                    editReceiptId = current.editReceiptId,
-                    initialPaidByMemberId = current.initialPaidByMemberId,
-                    initialImageUris = pendingReceiptImageUris,
-                    onConsumeInitialImages = viewModel::consumePendingReceiptImages,
-                    onOpenAiSheet = viewModel::openAiSheet,
-                    onBack = {
-                        if (current.editReceiptId != null) {
-                            viewModel.navigateTo(AppScreen.ReceiptDetail(current.editReceiptId), back = true)
-                        } else {
-                            viewModel.navigateTo(AppScreen.Home, back = true)
-                        }
-                    },
-                    onSave = { paidBy, merchant, items, adjustments, editId, photoUri ->
-                        viewModel.saveReceipt(paidBy, merchant, items, adjustments, editId, photoUri)
-                    },
-                    onSaveQuickExpense = { paidBy, title, totalMinor, splitIds ->
-                        viewModel.saveQuickExpense(paidBy, title, totalMinor, splitIds)
-                    },
-                )
-
-                AppScreen.Settle -> SettleScreen(
-                    myMemberId = profile?.memberId,
-                    groupState = groupState,
-                    balanceSummary = balanceSummary,
-                    initialRoundTo10 = settings.roundTransfersTo10,
-                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
-                    onOpenReceipt = { rid -> viewModel.navigateTo(AppScreen.ReceiptDetail(rid), back = false) },
-                    onRecordTransfer = viewModel::recordSettlement,
-                    onUpdateMemberSbp = viewModel::updateMemberSbp,
-                    onCopyToast = viewModel::showToast,
-                )
-
-                AppScreen.Settings -> SettingsScreen(
-                    profile = profile,
-                    settings = settings,
-                    localModelState = localModelState,
-                    relaySyncState = relaySyncState,
-                    lanSyncState = lanSyncState,
-                    appUpdateState = appUpdateState,
-                    onBack = { viewModel.navigateTo(AppScreen.Home, back = true) },
-                    onUpdateProfile = viewModel::updateMyProfile,
-                    onUpdateSbp = { phone, bank ->
-                        profile?.memberId?.let { id -> viewModel.updateMemberSbp(id, phone, bank) }
-                    },
-                    onCopyToast = viewModel::showToast,
-                    onPickProfilePhoto = { uri ->
-                        profile?.memberId?.let { id -> viewModel.setMemberAvatarPhoto(id, uri) }
-                    },
-                    onDeleteProfilePhoto = {
-                        profile?.memberId?.let { id -> viewModel.deleteMemberAvatarPhoto(id) }
-                    },
-                    onSetThemeMode = viewModel::setThemeMode,
-                    onSetHeroAccent = viewModel::setHeroAccent,
-                    onSetRoundTo10 = viewModel::setRoundTransfersTo10,
-                    onSetSmartHabits = viewModel::setSmartHabitsEnabled,
-                    onSetRelaySyncEnabled = { enabled -> viewModel.setRelaySyncEnabled(context, enabled) },
-                    onSetLanSyncEnabled = viewModel::setLanSyncEnabled,
-                    onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
-                    onUpdateRelayUrls = viewModel::updateRelayUrls,
-                    onResetRelayUrls = viewModel::resetRelayUrls,
-                    onSyncNow = { viewModel.syncNow(forceFullPull = true) },
-                    onCheckForUpdates = viewModel::checkForAppUpdates,
-                    onInstallUpdate = viewModel::installAppUpdate,
-                    onOpenAiSheet = viewModel::openAiSheet,
-                    onExportFile = {
-                        viewModel.exportActiveGroupBytes()?.let { (name, bytes) ->
-                            RazdeliFileShare.shareBundleFile(context, name, bytes)
-                        }
-                    },
-                    onImportFile = {
-                        filePicker.launch(arrayOf("application/octet-stream", "*/*"))
-                    },
-                )
             }
         }
 

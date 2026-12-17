@@ -7,9 +7,11 @@ import android.content.Context
 import android.net.Uri
 import com.razdeli.app.data.AppPreferences
 import com.razdeli.app.data.AppSettings
+import com.razdeli.app.data.AppSkin
 import com.razdeli.app.data.AvatarPhotoStore
 import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.GroupListItem
+import com.razdeli.app.data.HomeHeroStyle
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.data.RazdeliRepository
 import com.razdeli.app.data.ReceiptPhotoStore
@@ -234,6 +236,8 @@ class RazdeliAppViewModel(
     }
 
     fun setThemeMode(mode: ThemeMode) = preferences.setThemeMode(mode)
+    fun setAppSkin(skin: AppSkin) = preferences.setAppSkin(skin)
+    fun setHomeHeroStyle(style: HomeHeroStyle) = preferences.setHomeHeroStyle(style)
     fun setDynamicColor(enabled: Boolean) = preferences.setDynamicColor(enabled)
     fun setHeroAccent(accent: HeroAccentPreset) = preferences.setHeroAccent(accent)
     fun setRoundTransfersTo10(enabled: Boolean) = preferences.setRoundTransfersTo10(enabled)

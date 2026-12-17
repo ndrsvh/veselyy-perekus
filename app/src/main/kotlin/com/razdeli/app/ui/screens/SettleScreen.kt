@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.sync.BankAppLauncher
 import com.razdeli.app.sync.SettlementCardRenderer
+import com.razdeli.app.ui.components.AmbientBackdropCanvas
 import com.razdeli.app.ui.components.CelebrationPulseOverlay
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
@@ -182,6 +183,11 @@ fun SettleScreen(
             .background(hero.background)
             .navigationBarsPadding(),
     ) {
+        AmbientBackdropCanvas(
+            primaryGlow = if (transfers.isEmpty()) hero.success else hero.ambientGlow,
+            secondaryGlow = hero.ambientGlowSecondary,
+            intensity = if (transfers.isEmpty()) 1.15f else 0.9f,
+        )
         Column(modifier = Modifier.fillMaxSize()) {
             TopAppBar(
                 title = {
@@ -236,7 +242,7 @@ fun SettleScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = hero.background,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
                     scrolledContainerColor = hero.content1,
                 ),
             )

@@ -1,10 +1,16 @@
 package com.razdeli.app.ui.components
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -36,8 +42,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -49,9 +57,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
@@ -61,6 +72,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.ui.heroui.HeroTheme
+import com.razdeli.app.ui.theme.ManropeFontFamily
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -101,13 +113,15 @@ fun RollingMoneyText(
     }
 
     val mainStyle = TextStyle(
+        fontFamily = ManropeFontFamily,
         fontSize = fontSize,
         fontWeight = fontWeight,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = (-0.7).sp,
         fontFeatureSettings = "tnum",
         color = color,
     )
     val kopStyle = TextStyle(
+        fontFamily = ManropeFontFamily,
         fontSize = fontSize * 0.72f,
         fontWeight = fontWeight,
         letterSpacing = (-0.3).sp,
@@ -134,6 +148,7 @@ fun RollingMoneyText(
         Text(
             text = "\u00A0₽",
             style = TextStyle(
+                fontFamily = ManropeFontFamily,
                 fontSize = fontSize * 0.78f,
                 fontWeight = fontWeight,
                 color = color.copy(alpha = 0.75f),
@@ -323,6 +338,182 @@ fun CelebrationPulseOverlay(
                 color = color.copy(alpha = alpha * 0.85f),
                 radius = baseR.dp.toPx() * (1f - p * 0.45f),
                 center = Offset(x, y),
+            )
+        }
+    }
+}
+
+/**
+ * Плавный сенсор наклона телефона (Sensor.TYPE_GRAVITY с фоллбэком на TYPE_ACCELEROMETER)
+ * для металлического 3D-перелива Титановой карты комнаты.
+ * Возвращает нормализованный вектор наклона (-1f..1f по X и Y) и автоматически отписывается.
+ */
+@Composable
+fun rememberTiltSensorState(enabled: Boolean = true): State<Offset> {
+    val context = LocalContext.current
+    val tiltState = remember { mutableStateOf(Offset.Zero) }
+
+    DisposableEffect(context, enabled) {
+        if (!enabled) {
+            tiltState.value = Offset.Zero
+            return@DisposableEffect onDispose {}
+        }
+        val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (sensorManager == null || sensor == null) {
+            return@DisposableEffect onDispose {}
+        }
+
+        var smoothX = 0f
+        var smoothY = 0f
+        var lastEmitMs = 0L
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                val now = System.currentTimeMillis()
+                if (now - lastEmitMs < 24L) return
+                lastEmitMs = now
+                // Нормализуем крен: при обычном удержании телефона ~45° вперёд центрируем Y около 5.5 м/с²
+                val rawX = (-event.values[0] / 5.5f).coerceIn(-1f, 1f)
+                val rawY = ((event.values[1] - 5.2f) / 5.5f).coerceIn(-1f, 1f)
+                val alpha = 0.16f
+                smoothX += (rawX - smoothX) * alpha
+                smoothY += (rawY - smoothY) * alpha
+                tiltState.value = Offset(smoothX, smoothY)
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        sensorManager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
+        onDispose {
+            sensorManager.unregisterListener(listener)
+        }
+    }
+    return tiltState
+}
+
+/**
+ * Мягкое фоновое Ambient Glow свечение сверху экрана + тончайшая матрица точек (Nothing Mono).
+ */
+@Composable
+fun AmbientBackdropCanvas(
+    modifier: Modifier = Modifier,
+    primaryGlow: Color = HeroTheme.colors.ambientGlow,
+    secondaryGlow: Color = HeroTheme.colors.ambientGlowSecondary,
+    intensity: Float = 1f,
+) {
+    val hero = HeroTheme.colors
+    val glowAlpha1 = (if (hero.isDark) 0.19f else 0.11f) * intensity
+    val glowAlpha2 = (if (hero.isDark) 0.11f else 0.07f) * intensity
+    val dotAlpha = hero.dotMatrixAlpha
+    val dotColor = if (hero.isDark) Color.White else Color.Black
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@Canvas
+
+        // Главный верхний рассеянный ореол
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    primaryGlow.copy(alpha = glowAlpha1),
+                    primaryGlow.copy(alpha = glowAlpha1 * 0.35f),
+                    Color.Transparent,
+                ),
+                center = Offset(w * 0.5f, h * 0.04f),
+                radius = w * 0.85f,
+            ),
+            radius = w * 0.85f,
+            center = Offset(w * 0.5f, h * 0.04f),
+        )
+
+        // Вторичный мягкий цветовой акцент справа сверху
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    secondaryGlow.copy(alpha = glowAlpha2),
+                    Color.Transparent,
+                ),
+                center = Offset(w * 0.86f, h * 0.14f),
+                radius = w * 0.55f,
+            ),
+            radius = w * 0.55f,
+            center = Offset(w * 0.86f, h * 0.14f),
+        )
+
+        // Фирменная матрица точек для скина Nothing Mono
+        if (dotAlpha > 0f) {
+            val stepPx = 18.dp.toPx()
+            val dotRadius = 1.dp.toPx()
+            val maxY = (h * 0.44f).coerceAtMost(h)
+            var y = stepPx * 0.5f
+            while (y < maxY) {
+                val verticalFade = (1f - (y / maxY)).coerceIn(0f, 1f)
+                val c = dotColor.copy(alpha = dotAlpha * verticalFade)
+                var x = stepPx * 0.5f
+                while (x < w) {
+                    drawCircle(color = c, radius = dotRadius, center = Offset(x, y))
+                    x += stepPx
+                }
+                y += stepPx
+            }
+        }
+    }
+}
+
+/**
+ * Эстетика цифрового чека: пунктирная линия отрыва с боковыми полукруглыми вырезами и подписью.
+ */
+@Composable
+fun DigitalReceiptPerforation(
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val hero = HeroTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(14.dp)
+        ) {
+            val y = size.height / 2f
+            drawLine(
+                color = hero.dividerStrong,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
+            )
+        }
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+            color = hero.foregroundSubtle,
+            maxLines = 1,
+        )
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .height(14.dp)
+        ) {
+            val y = size.height / 2f
+            drawLine(
+                color = hero.dividerStrong,
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1.2.dp.toPx(),
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
             )
         }
     }

@@ -12,8 +12,21 @@ enum class ThemeMode {
     DARK,
 }
 
+enum class AppSkin(val label: String, val subtitle: String) {
+    OBSIDIAN_PAPER("Obsidian и Бумага", "OLED ночью и тёплая бумага днём"),
+    NOTHING_MONO("Nothing Mono", "Чистый монохром, сетка точек, алый акцент"),
+    TITANIUM_BLUE("Titanium Blue", "Глубокий графит и холодный титановый блик"),
+}
+
+enum class HomeHeroStyle(val label: String) {
+    TITANIUM_CARD("Титановая карта"),
+    EDITORIAL_GLOW("Чистая сцена"),
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val appSkin: AppSkin = AppSkin.OBSIDIAN_PAPER,
+    val homeHeroStyle: HomeHeroStyle = HomeHeroStyle.TITANIUM_CARD,
     val dynamicColor: Boolean = false,
     val heroAccent: HeroAccentPreset = HeroAccentPreset.ZINC,
     val roundTransfersTo10: Boolean = false,
@@ -49,8 +62,16 @@ class AppPreferences(context: Context) {
         val accentStr = prefs.getString(KEY_HERO_ACCENT, HeroAccentPreset.ZINC.name)
         val accent = runCatching { HeroAccentPreset.valueOf(accentStr ?: HeroAccentPreset.ZINC.name) }
             .getOrDefault(HeroAccentPreset.ZINC)
+        val skinStr = prefs.getString(KEY_APP_SKIN, AppSkin.OBSIDIAN_PAPER.name)
+        val skin = runCatching { AppSkin.valueOf(skinStr ?: AppSkin.OBSIDIAN_PAPER.name) }
+            .getOrDefault(AppSkin.OBSIDIAN_PAPER)
+        val heroStyleStr = prefs.getString(KEY_HOME_HERO_STYLE, HomeHeroStyle.TITANIUM_CARD.name)
+        val heroStyle = runCatching { HomeHeroStyle.valueOf(heroStyleStr ?: HomeHeroStyle.TITANIUM_CARD.name) }
+            .getOrDefault(HomeHeroStyle.TITANIUM_CARD)
         return AppSettings(
             themeMode = theme,
+            appSkin = skin,
+            homeHeroStyle = heroStyle,
             dynamicColor = prefs.getBoolean(KEY_DYNAMIC_COLOR, false),
             heroAccent = accent,
             roundTransfersTo10 = prefs.getBoolean(KEY_ROUND_10, false),
@@ -66,6 +87,16 @@ class AppPreferences(context: Context) {
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
         _settings.value = _settings.value.copy(themeMode = mode)
+    }
+
+    fun setAppSkin(skin: AppSkin) {
+        prefs.edit().putString(KEY_APP_SKIN, skin.name).apply()
+        _settings.value = _settings.value.copy(appSkin = skin)
+    }
+
+    fun setHomeHeroStyle(style: HomeHeroStyle) {
+        prefs.edit().putString(KEY_HOME_HERO_STYLE, style.name).apply()
+        _settings.value = _settings.value.copy(homeHeroStyle = style)
     }
 
     fun setDynamicColor(enabled: Boolean) {
@@ -164,6 +195,8 @@ class AppPreferences(context: Context) {
         )
 
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_APP_SKIN = "app_skin"
+        private const val KEY_HOME_HERO_STYLE = "home_hero_style"
         private const val KEY_DYNAMIC_COLOR = "dynamic_color"
         private const val KEY_HERO_ACCENT = "hero_accent"
         private const val KEY_ROUND_10 = "round_10"

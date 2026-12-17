@@ -3,7 +3,11 @@ package com.razdeli.app.ui.screens
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -107,6 +111,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.ui.components.CelebrationPulseOverlay
+import com.razdeli.app.ui.components.DigitalReceiptPerforation
 import com.razdeli.app.ui.components.FormattedMoneyText
 import com.razdeli.app.ui.components.MemberAvatar
 import com.razdeli.app.ui.components.ReceiptPhotoViewerDialog
@@ -136,7 +141,12 @@ import com.razdeli.domain.money.MoneyMath
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalLayoutApi::class,
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    ExperimentalSharedTransitionApi::class,
+)
 @Composable
 fun ReceiptDetailScreen(
     receiptId: String,
@@ -148,6 +158,8 @@ fun ReceiptDetailScreen(
     smartHabitsEnabled: Boolean = true,
     hasSavedPhoto: Boolean = false,
     onLoadPhoto: () -> Bitmap? = { null },
+    sharedTransitionScope: SharedTransitionScope? = null,
+    animatedVisibilityScope: AnimatedVisibilityScope? = null,
     onBack: () -> Unit,
     onEditReceipt: () -> Unit = {},
     onDeleteReceipt: () -> Unit = {},
@@ -243,8 +255,20 @@ fun ReceiptDetailScreen(
         }
     }
 
+    val sharedMod = if (sharedTransitionScope != null && animatedVisibilityScope != null) {
+        with(sharedTransitionScope) {
+            Modifier.sharedBounds(
+                sharedContentState = rememberSharedContentState(key = "receipt_card_$receiptId"),
+                animatedVisibilityScope = animatedVisibilityScope,
+                boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow) },
+            )
+        }
+    } else {
+        Modifier
+    }
+
     Box(
-        modifier = Modifier
+        modifier = sharedMod
             .fillMaxSize()
             .background(hero.background)
     ) {
@@ -836,8 +860,12 @@ fun ReceiptDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 FlowRow(
-                                    modifier = Modifier.weight(1f),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .animateContentSize(
+                                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium)
+                                        ),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     if (shares.isEmpty()) {
@@ -847,21 +875,81 @@ fun ReceiptDetailScreen(
                                             variant = HeroChipVariant.DOT,
                                         )
                                     } else {
-                                        shares.forEach { (uid, w) ->
-                                            val member = state.members[uid]
-                                            val label = member?.displayName ?: uid.take(6)
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = if (uid == activeMarkerId) hero.content3 else hero.content2,
-                                                border = BorderStroke(1.dp, hero.divider),
-                                            ) {
-                                                Text(
-                                                    text = if (w > 1) "$label ×$w" else label,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = hero.foreground,
-                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                                )
+                                        // Живые перекрывающиеся аватарки участников с бейджем ×2 при весе > 1
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(CircleShape)
+                                                .clickable {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    manageItemInitialTab = 0
+                                                    manageItemId = item.itemId
+                                                }
+                                                .padding(vertical = 1.dp),
+                                            horizontalArrangement = Arrangement.spacedBy((-6).dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            val shareEntries = shares.entries.toList()
+                                            shareEntries.take(6).forEach { (uid, w) ->
+                                                val member = state.members[uid]
+                                                val isActiveMarker = uid == activeMarkerId
+                                                Box(
+                                                    modifier = Modifier
+                                                        .padding(end = if (w > 1) 4.dp else 0.dp)
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(CircleShape)
+                                                            .background(cardBg)
+                                                            .padding(1.5.dp),
+                                                    ) {
+                                                        MemberAvatar(
+                                                            name = member?.displayName ?: uid.take(4),
+                                                            colorHex = member?.avatarColorHex ?: "#52525B",
+                                                            size = 26.dp,
+                                                            memberId = uid,
+                                                            bordered = isActiveMarker,
+                                                            ringColor = hero.primary,
+                                                            ringGapColor = cardBg,
+                                                        )
+                                                    }
+                                                    if (w > 1) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomEnd)
+                                                                .offset(x = 3.dp, y = 2.dp)
+                                                                .clip(CircleShape)
+                                                                .background(hero.primary)
+                                                                .border(1.dp, cardBg, CircleShape)
+                                                                .padding(horizontal = 4.dp, vertical = 0.5.dp),
+                                                            contentAlignment = Alignment.Center,
+                                                        ) {
+                                                            Text(
+                                                                text = "×$w",
+                                                                fontSize = 9.sp,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = hero.primaryForeground,
+                                                                maxLines = 1,
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if (shareEntries.size > 6) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .background(hero.content2)
+                                                        .border(1.5.dp, cardBg, CircleShape),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = "+${shareEntries.size - 6}",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = hero.foregroundMuted,
+                                                    )
+                                                }
                                             }
                                         }
                                         if (isPartiallyClaimed) {
@@ -971,6 +1059,13 @@ fun ReceiptDetailScreen(
                             Spacer(modifier = Modifier.width(5.dp))
                             Text("Сбор или скидка", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                }
+
+                // Перфорация цифрового чека перед чаевыми и итоговыми сборами
+                if (itemsSubtotalMinor > 0L || receipt.adjustments.isNotEmpty()) {
+                    item(key = "receipt_perforation_divider") {
+                        DigitalReceiptPerforation(label = "ЧАЕВЫЕ И ИТОГ")
                     }
                 }
 
@@ -1112,11 +1207,11 @@ fun ReceiptDetailScreen(
                 )
         )
 
-        // Нижняя стеклянная пилюля доли + кнопка «Готово»
+        // Нижняя стеклянная пилюля доли (Liquid Glass) + кнопка «Готово»
         val dockBorder = if (hero.isDark) {
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.05f)))
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.26f), Color.White.copy(alpha = 0.06f)))
         } else {
-            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.08f), Color.Black.copy(alpha = 0.04f)))
+            Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.09f), Color.Black.copy(alpha = 0.04f)))
         }
         Box(
             modifier = Modifier
@@ -1131,7 +1226,7 @@ fun ReceiptDetailScreen(
                     spotColor = Color.Black.copy(alpha = if (hero.isDark) 0.75f else 0.16f),
                 )
                 .clip(CircleShape)
-                .background(if (hero.isDark) Color(0xEC141418) else Color(0xF6FFFFFF))
+                .background(hero.dockBackground)
                 .border(1.dp, dockBorder, CircleShape)
         ) {
             Row(

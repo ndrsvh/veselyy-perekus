@@ -91,8 +91,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.razdeli.app.data.AppSettings
+import com.razdeli.app.data.AppSkin
 import com.razdeli.app.data.AvatarEmojiOptions
 import com.razdeli.app.data.AvatarSpec
+import com.razdeli.app.data.HomeHeroStyle
 import com.razdeli.app.data.LocalAvatarPhotoStore
 import com.razdeli.app.data.LocalProfile
 import com.razdeli.app.data.SbpBankPresets
@@ -136,6 +138,8 @@ fun SettingsScreen(
     onPickProfilePhoto: (Uri) -> Unit,
     onDeleteProfilePhoto: () -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
+    onSetAppSkin: (AppSkin) -> Unit = {},
+    onSetHomeHeroStyle: (HomeHeroStyle) -> Unit = {},
     onSetHeroAccent: (HeroAccentPreset) -> Unit = {},
     onSetRoundTo10: (Boolean) -> Unit,
     onSetSmartHabits: (Boolean) -> Unit,
@@ -339,12 +343,137 @@ fun SettingsScreen(
                 }
             }
 
-            // Внешний вид (HeroUI Theme + Accent Presets)
+            // Внешний вид (Дизайнерские скины, стиль главного экрана, тема и акцент)
             item(key = "appearance_section") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HeroSectionLabel("Внешний вид (HeroUI)")
+                    HeroSectionLabel("Внешний вид")
                     HeroCard(contentPadding = PaddingValues(16.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            // 1. Скин оформления
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(
+                                    text = "Скин интерфейса",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foreground,
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    AppSkin.entries.forEach { skinOption ->
+                                        val selected = settings.appSkin == skinOption
+                                        val previewBg = when (skinOption) {
+                                            AppSkin.OBSIDIAN_PAPER -> if (hero.isDark) Color(0xFF000000) else Color(0xFFF7F6F2)
+                                            AppSkin.NOTHING_MONO -> if (hero.isDark) Color(0xFF050505) else Color(0xFFF2F2F0)
+                                            AppSkin.TITANIUM_BLUE -> if (hero.isDark) Color(0xFF080C14) else Color(0xFFEEF2F8)
+                                        }
+                                        val previewCard = when (skinOption) {
+                                            AppSkin.OBSIDIAN_PAPER -> if (hero.isDark) Color(0xFF141418) else Color(0xFFFFFFFF)
+                                            AppSkin.NOTHING_MONO -> if (hero.isDark) Color(0xFF141414) else Color(0xFFFFFFFF)
+                                            AppSkin.TITANIUM_BLUE -> if (hero.isDark) Color(0xFF162033) else Color(0xFFFFFFFF)
+                                        }
+                                        val previewDot = when (skinOption) {
+                                            AppSkin.OBSIDIAN_PAPER -> if (hero.isDark) Color(0xFF34D399) else Color(0xFFD97706)
+                                            AppSkin.NOTHING_MONO -> Color(0xFFEF4444)
+                                            AppSkin.TITANIUM_BLUE -> Color(0xFF60A5FA)
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(HeroRadius.Medium),
+                                            color = if (selected) hero.primaryFlat else hero.content2,
+                                            border = BorderStroke(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) hero.primary else hero.divider,
+                                            ),
+                                            onClick = { onSetAppSkin(skinOption) },
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                            ) {
+                                                // Мини-превью палитры скина
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(40.dp)
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(previewBg)
+                                                        .border(1.dp, hero.dividerStrong, RoundedCornerShape(10.dp))
+                                                        .padding(5.dp),
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(previewCard)
+                                                    )
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .padding(2.dp)
+                                                            .size(8.dp)
+                                                            .clip(CircleShape)
+                                                            .background(previewDot)
+                                                    )
+                                                }
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                                ) {
+                                                    Text(
+                                                        text = skinOption.label,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = hero.foreground,
+                                                    )
+                                                    Text(
+                                                        text = skinOption.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = hero.foregroundMuted,
+                                                    )
+                                                }
+                                                if (selected) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(22.dp)
+                                                            .clip(CircleShape)
+                                                            .background(hero.primary),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            tint = hero.primaryForeground,
+                                                            modifier = Modifier.size(14.dp),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(color = hero.divider)
+
+                            // 2. Режим главного экрана (Титановая карта / Чистая сцена)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Главный блок комнаты",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foreground,
+                                )
+                                val heroStyles = listOf(HomeHeroStyle.TITANIUM_CARD, HomeHeroStyle.EDITORIAL_GLOW)
+                                HeroTabs(
+                                    tabs = heroStyles.map { it.label },
+                                    selectedIndex = heroStyles.indexOf(settings.homeHeroStyle).coerceAtLeast(0),
+                                    onSelect = { onSetHomeHeroStyle(heroStyles[it]) },
+                                )
+                            }
+
+                            HorizontalDivider(color = hero.divider)
+
+                            // 3. Режим светлой/тёмной темы
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
                                     text = "Тема оформления",
@@ -362,6 +491,7 @@ fun SettingsScreen(
 
                             HorizontalDivider(color = hero.divider)
 
+                            // 4. Акцентный цвет
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "Акцентный цвет",

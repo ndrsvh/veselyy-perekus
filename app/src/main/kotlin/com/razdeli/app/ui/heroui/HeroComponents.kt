@@ -61,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.razdeli.app.ui.theme.ManropeFontFamily
 
 enum class HeroColor {
     DEFAULT,
@@ -117,8 +118,8 @@ fun HeroCard(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (onClick != null && pressed) 0.985f else 1f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (onClick != null && pressed) 0.968f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMedium),
         label = "heroCardScale",
     )
 
@@ -127,8 +128,8 @@ fun HeroCard(
     } else if (hero.isDark) {
         androidx.compose.ui.graphics.Brush.verticalGradient(
             listOf(
-                Color.White.copy(alpha = 0.14f),
-                Color.White.copy(alpha = 0.04f),
+                hero.cardTopHighlight,
+                hero.cardBottomBorder,
             )
         )
     } else {
@@ -576,6 +577,7 @@ fun HeroInput(
                 singleLine = singleLine,
                 keyboardOptions = keyboardOptions,
                 textStyle = TextStyle(
+                    fontFamily = ManropeFontFamily,
                     color = hero.foreground,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Normal,

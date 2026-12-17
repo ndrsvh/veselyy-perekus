@@ -96,6 +96,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.razdeli.app.data.AvatarSpec
 import com.razdeli.app.data.LocalAvatarPhotoStore
 import com.razdeli.app.ui.theme.LocalRazdeliColors
+import com.razdeli.app.ui.theme.ManropeFontFamily
 import kotlin.math.abs
 
 /**
@@ -597,9 +598,10 @@ fun FormattedMoneyText(
         modifier = modifier,
         color = color,
         style = TextStyle(
+            fontFamily = ManropeFontFamily,
             fontSize = fontSize,
             fontWeight = fontWeight,
-            letterSpacing = (-0.3).sp,
+            letterSpacing = (-0.4).sp,
             fontFeatureSettings = "tnum",
         ),
         maxLines = 1,
