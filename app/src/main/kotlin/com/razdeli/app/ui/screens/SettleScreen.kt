@@ -242,8 +242,8 @@ fun SettleScreen(
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                    scrolledContainerColor = hero.content1,
+                    containerColor = hero.background.copy(alpha = 0f),
+                    scrolledContainerColor = hero.background.copy(alpha = 0f),
                 ),
             )
 

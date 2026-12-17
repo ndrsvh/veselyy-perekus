@@ -378,9 +378,13 @@ fun rememberTiltSensorState(enabled: Boolean = true): State<Offset> {
                 val rawX = (-event.values[0] / 5.5f).coerceIn(-1f, 1f)
                 val rawY = ((event.values[1] - 5.2f) / 5.5f).coerceIn(-1f, 1f)
                 val alpha = 0.16f
-                smoothX += (rawX - smoothX) * alpha
-                smoothY += (rawY - smoothY) * alpha
-                tiltState.value = Offset(smoothX, smoothY)
+                val nextX = smoothX + (rawX - smoothX) * alpha
+                val nextY = smoothY + (rawY - smoothY) * alpha
+                if (abs(nextX - smoothX) > 0.005f || abs(nextY - smoothY) > 0.005f) {
+                    smoothX = nextX
+                    smoothY = nextY
+                    tiltState.value = Offset(smoothX, smoothY)
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit

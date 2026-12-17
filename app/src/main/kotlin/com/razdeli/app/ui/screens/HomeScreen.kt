@@ -7,7 +7,7 @@ import android.net.Uri
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
-import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -82,6 +82,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,6 +92,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -228,7 +231,22 @@ fun HomeScreen(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
-    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
+    var manualRefreshing by remember { mutableStateOf(false) }
+    LaunchedEffect(relaySyncState.syncing) {
+        if (!relaySyncState.syncing) {
+            manualRefreshing = false
+        }
+    }
+    val isTopBarScrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 28
+        }
+    }
+    val topBarContainerColor by animateColorAsState(
+        targetValue = if (isTopBarScrolled) hero.content1 else hero.background.copy(alpha = 0f),
+        animationSpec = tween(220),
+        label = "homeTopBarBg",
+    )
 
     var showAddMemberDialog by remember { mutableStateOf(false) }
     var editingMember by remember { mutableStateOf<MemberState?>(null) }
@@ -316,16 +334,13 @@ fun HomeScreen(
         )
 
         Scaffold(
-            modifier = Modifier
-                .fillMaxSize()
-                .nestedScroll(scrollBehavior.nestedScrollConnection),
+            modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
-                    scrollBehavior = scrollBehavior,
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = hero.content1.copy(alpha = 0.94f),
+                        containerColor = topBarContainerColor,
+                        scrolledContainerColor = topBarContainerColor,
                     ),
                 title = {
                     Surface(
@@ -359,55 +374,41 @@ fun HomeScreen(
                 actions = {
                     val syncOnline = nearbyPeersCount > 0 || lanPeersCount > 0 ||
                         (relaySyncState.enabled && relaySyncState.reachableRelays > 0)
-                    val syncPulseTransition = rememberInfiniteTransition(label = "walletSyncPulse")
-                    val syncPulseAlpha by syncPulseTransition.animateFloat(
-                        initialValue = 0.40f,
-                        targetValue = 1.0f,
-                        animationSpec = infiniteRepeatable(
-                            animation = tween(1500, easing = LinearEasing),
-                            repeatMode = RepeatMode.Reverse,
-                        ),
-                        label = "syncDotAlpha",
-                    )
 
                     Surface(
                         shape = CircleShape,
                         color = hero.content1,
                         border = BorderStroke(1.dp, hero.divider),
                         onClick = onOpenSync,
-                        modifier = Modifier
-                            .height(34.dp)
-                            .animateContentSize(),
+                        modifier = Modifier.height(34.dp),
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            if (relaySyncState.syncing) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    color = hero.primary,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                            } else if (syncOnline) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .graphicsLayer { alpha = syncPulseAlpha }
-                                        .clip(CircleShape)
-                                        .background(hero.success)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Sync,
-                                    contentDescription = null,
-                                    tint = hero.foregroundMuted,
-                                    modifier = Modifier.size(15.dp),
-                                )
+                            Box(
+                                modifier = Modifier.size(14.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (manualRefreshing && relaySyncState.syncing) {
+                                    CircularProgressIndicator(
+                                        strokeWidth = 2.dp,
+                                        color = hero.primary,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                } else if (syncOnline) {
+                                    PulsingStatusDot(color = hero.success)
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Sync,
+                                        contentDescription = null,
+                                        tint = hero.foregroundMuted,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                }
                             }
                             val syncLabel = when {
-                                relaySyncState.syncing -> "Синк"
                                 nearbyPeersCount > 0 -> "Рядом ($nearbyPeersCount)"
                                 lanPeersCount > 0 -> "Wi-Fi ($lanPeersCount)"
                                 syncOnline -> "В сети"
@@ -418,6 +419,7 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = hero.foreground,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -466,10 +468,12 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                .clipToBounds()
         ) {
             PullToRefreshBox(
-                isRefreshing = relaySyncState.syncing,
+                isRefreshing = manualRefreshing && relaySyncState.syncing,
                 onRefresh = {
+                    manualRefreshing = true
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSyncNow()
                 },
@@ -1539,14 +1543,14 @@ private fun TitaniumRoomPassCard(
 ) {
     val hero = HeroTheme.colors
     val density = LocalDensity.current.density
-    val rawTilt by rememberTiltSensorState(enabled = true)
-    val tiltX by animateFloatAsState(
-        targetValue = rawTilt.x,
+    val rawTiltState = rememberTiltSensorState(enabled = true)
+    val tiltXState = animateFloatAsState(
+        targetValue = rawTiltState.value.x,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "titaniumTiltX",
     )
-    val tiltY by animateFloatAsState(
-        targetValue = rawTilt.y,
+    val tiltYState = animateFloatAsState(
+        targetValue = rawTiltState.value.y,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessLow),
         label = "titaniumTiltY",
     )
@@ -1614,8 +1618,8 @@ private fun TitaniumRoomPassCard(
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 2.dp)
             .graphicsLayer {
-                rotationY = tiltX * 5.0f
-                rotationX = -tiltY * 3.8f
+                rotationY = tiltXState.value * 5.0f
+                rotationX = -tiltYState.value * 3.8f
                 cameraDistance = 14f * density
             }
             .shadow(
@@ -1633,8 +1637,8 @@ private fun TitaniumRoomPassCard(
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
-            val cx = w * (0.28f + tiltX * 0.32f)
-            val cy = h * (0.18f + tiltY * 0.28f)
+            val cx = w * (0.28f + tiltXState.value * 0.32f)
+            val cy = h * (0.18f + tiltYState.value * 0.28f)
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
@@ -2335,6 +2339,27 @@ private fun EditorialReceiptCard(
             }
         }
     }
+}
+
+@Composable
+private fun PulsingStatusDot(color: Color) {
+    val transition = rememberInfiniteTransition(label = "statusDotPulse")
+    val dotAlpha = transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "statusDotAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .size(7.dp)
+            .graphicsLayer { alpha = dotAlpha.value }
+            .clip(CircleShape)
+            .background(color)
+    )
 }
 
 @Composable
