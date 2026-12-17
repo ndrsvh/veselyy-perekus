@@ -40,8 +40,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -50,10 +52,12 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Merge
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -120,16 +125,42 @@ import com.razdeli.domain.crdt.ReceiptState
 import com.razdeli.domain.money.MoneyMath
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+private val ROOM_EMOJI_OPTIONS = listOf("🍕", "✈️", "🏕️", "🍺", "🍔", "☕", "🚗", "🎉", "🏠", "🎳")
 
 private val TIME_FMT = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue() = SimpleDateFormat("HH:mm", Locale.forLanguageTag("ru"))
 }
 private val DAY_FMT = object : ThreadLocal<SimpleDateFormat>() {
     override fun initialValue() = SimpleDateFormat("d MMM", Locale.forLanguageTag("ru"))
+}
+private val SECTION_DAY_FMT = object : ThreadLocal<SimpleDateFormat>() {
+    override fun initialValue() = SimpleDateFormat("d MMMM", Locale.forLanguageTag("ru"))
+}
+
+private fun formatReceiptDayHeader(epochMs: Long): String {
+    val now = Calendar.getInstance()
+    val target = Calendar.getInstance().apply { timeInMillis = epochMs }
+    val sameYear = now.get(Calendar.YEAR) == target.get(Calendar.YEAR)
+    val dayDiff = now.get(Calendar.DAY_OF_YEAR) - target.get(Calendar.DAY_OF_YEAR)
+    return when {
+        sameYear && dayDiff == 0 -> "Сегодня"
+        sameYear && dayDiff == 1 -> "Вчера"
+        else -> SECTION_DAY_FMT.get()?.format(Date(epochMs)).orEmpty()
+    }
+}
+
+private fun applyRoomEmojiPrefix(currentName: String, emoji: String): String {
+    val trimmed = currentName.trim()
+    val stripped = ROOM_EMOJI_OPTIONS.firstOrNull { trimmed.startsWith(it) }
+        ?.let { trimmed.removePrefix(it).trim() }
+        ?: trimmed
+    return if (emoji.isBlank()) stripped else "$emoji $stripped"
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -153,11 +184,15 @@ fun HomeScreen(
     onCreateGroup: (String) -> Unit,
     onRenameGroup: (groupId: String, newName: String) -> Unit = { _, _ -> },
     onDeleteGroup: (groupId: String) -> Unit = {},
+    archivedGroupIds: Set<String> = emptySet(),
+    onToggleGroupArchived: (groupId: String, archived: Boolean) -> Unit = { _, _ -> },
+    onSyncNow: () -> Unit = {},
     onJoinFriendRoom: () -> Unit,
     onOpenReceipt: (String) -> Unit,
     onQuickScanCamera: () -> Unit,
     onQuickPickGallery: () -> Unit,
     onOpenManualReceipt: () -> Unit,
+    onOpenManualReceiptForPayer: (payerMemberId: String) -> Unit = { _ -> },
     onOpenSettle: () -> Unit,
     onOpenSync: () -> Unit,
     onAddMember: (name: String, colorHex: String) -> Unit,
@@ -182,6 +217,7 @@ fun HomeScreen(
     var renamingGroup by remember { mutableStateOf<GroupListItem?>(null) }
     var deletingGroup by remember { mutableStateOf<GroupListItem?>(null) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
+    var showRouletteSheet by remember { mutableStateOf(false) }
     var breakdownMemberId by remember { mutableStateOf<String?>(null) }
     var sbpEditingMemberId by remember { mutableStateOf<String?>(null) }
     var showReceiptSearch by remember { mutableStateOf(false) }
@@ -347,7 +383,20 @@ fun HomeScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    HeroIconButton(
+                        icon = Icons.Rounded.QrCode2,
+                        contentDescription = "QR комнаты",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenSync()
+                        },
+                        size = 34.dp,
+                        iconSize = 18.dp,
+                        variant = HeroButtonVariant.FLAT,
+                        shape = CircleShape,
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     if (profile != null) {
                         MemberAvatar(
                             name = profile.displayName,
@@ -380,6 +429,14 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
+            PullToRefreshBox(
+                isRefreshing = relaySyncState.syncing,
+                onRefresh = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSyncNow()
+                },
+                modifier = Modifier.fillMaxSize(),
+            ) {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(
@@ -482,6 +539,7 @@ fun HomeScreen(
                             onTogglePresence(id)
                         },
                         onEditMember = { editingMember = it },
+                        onOpenRoulette = { showRouletteSheet = true },
                         onAddMemberClick = { showAddMemberDialog = true },
                     )
                 }
@@ -680,14 +738,30 @@ fun HomeScreen(
                         }
                     }
                 } else {
-                    items(filteredReceipts, key = { it.receiptId }) { receipt ->
-                        EditorialReceiptCard(
-                            receipt = receipt,
-                            members = state.members,
-                            summary = summary,
-                            myMemberId = profile?.memberId,
-                            onClick = { onOpenReceipt(receipt.receiptId) },
-                        )
+                    val showDayHeaders = filteredReceipts.size > 1
+                    filteredReceipts.forEachIndexed { idx, receipt ->
+                        val dayLabel = formatReceiptDayHeader(receipt.purchasedAtMs)
+                        val prevLabel = filteredReceipts.getOrNull(idx - 1)?.let { formatReceiptDayHeader(it.purchasedAtMs) }
+                        if (showDayHeaders && dayLabel != prevLabel) {
+                            item(key = "day_header_${dayLabel}_$idx") {
+                                Text(
+                                    text = dayLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = hero.foregroundSubtle,
+                                    modifier = Modifier.padding(start = 4.dp, top = if (idx == 0) 0.dp else 4.dp),
+                                )
+                            }
+                        }
+                        item(key = receipt.receiptId) {
+                            EditorialReceiptCard(
+                                receipt = receipt,
+                                members = state.members,
+                                summary = summary,
+                                myMemberId = profile?.memberId,
+                                onClick = { onOpenReceipt(receipt.receiptId) },
+                            )
+                        }
                     }
                 }
 
@@ -741,6 +815,7 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
             }
 
             // Мягкая подложка снизу под iOS-панелью
@@ -899,11 +974,15 @@ fun HomeScreen(
                     )
                 }
 
+                val activeGroups = groups.filter { it.groupId !in archivedGroupIds || it.groupId == state.groupId }
+                val archivedGroups = groups.filter { it.groupId in archivedGroupIds && it.groupId != state.groupId }
+                var showArchivedSection by remember { mutableStateOf(false) }
+
                 HeroCard(
                     backgroundColor = hero.content2,
                     contentPadding = PaddingValues(0.dp),
                 ) {
-                    groups.forEachIndexed { idx, item ->
+                    activeGroups.forEachIndexed { idx, item ->
                         val active = item.groupId == state.groupId
                         Row(
                             modifier = Modifier
@@ -944,6 +1023,19 @@ fun HomeScreen(
                                 }
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (activeGroups.size > 1) {
+                                    IconButton(
+                                        onClick = { onToggleGroupArchived(item.groupId, true) },
+                                        modifier = Modifier.size(34.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Archive,
+                                            contentDescription = "В архив",
+                                            tint = hero.foregroundMuted,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                                 IconButton(
                                     onClick = { renamingGroup = item },
                                     modifier = Modifier.size(34.dp),
@@ -968,8 +1060,77 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        if (idx < groups.lastIndex) {
+                        if (idx < activeGroups.lastIndex) {
                             HorizontalDivider(color = hero.divider)
+                        }
+                    }
+                }
+
+                if (archivedGroups.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Surface(
+                            shape = CircleShape,
+                            color = hero.content2,
+                            onClick = { showArchivedSection = !showArchivedSection },
+                        ) {
+                            Text(
+                                text = if (showArchivedSection) "Скрыть архив (${archivedGroups.size})" else "Архив (${archivedGroups.size})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = hero.foregroundMuted,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
+                        }
+                        if (showArchivedSection) {
+                            HeroCard(
+                                backgroundColor = hero.content2,
+                                contentPadding = PaddingValues(0.dp),
+                            ) {
+                                archivedGroups.forEachIndexed { idx, item ->
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onToggleGroupArchived(item.groupId, false)
+                                                onSelectGroup(item.groupId)
+                                                showGroupsSheet = false
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = item.name,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = hero.foregroundMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = "Чеков: ${item.receiptCount}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = hero.foregroundSubtle,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onToggleGroupArchived(item.groupId, false) },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Unarchive,
+                                                contentDescription = "Вернуть из архива",
+                                                tint = hero.foreground,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    if (idx < archivedGroups.lastIndex) {
+                                        HorizontalDivider(color = hero.divider)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1023,11 +1184,28 @@ fun HomeScreen(
             containerColor = hero.content1,
             title = { Text("Переименовать комнату", color = hero.foreground) },
             text = {
-                HeroInput(
-                    value = editedName,
-                    onValueChange = { editedName = it },
-                    placeholder = "Название комнаты",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeroInput(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        placeholder = "Название комнаты",
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ROOM_EMOJI_OPTIONS.forEach { em ->
+                            Surface(
+                                shape = CircleShape,
+                                color = if (editedName.trim().startsWith(em)) hero.primaryFlat else hero.content2,
+                                border = BorderStroke(1.dp, if (editedName.trim().startsWith(em)) hero.primary else hero.divider),
+                                onClick = { editedName = applyRoomEmojiPrefix(editedName, em) },
+                            ) {
+                                Text(text = em, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 HeroButton(
@@ -1113,6 +1291,18 @@ fun HomeScreen(
         )
     }
 
+    if (showRouletteSheet) {
+        PayerRouletteSheet(
+            allMembers = sortedMembers,
+            initialSelectedIds = presentMemberIds,
+            onDismiss = { showRouletteSheet = false },
+            onCreateReceiptForWinner = { winnerId ->
+                showRouletteSheet = false
+                onOpenManualReceiptForPayer(winnerId)
+            },
+        )
+    }
+
     if (showAnalyticsSheet) {
         GroupAnalyticsSheet(
             state = state,
@@ -1185,11 +1375,28 @@ fun HomeScreen(
             containerColor = hero.content1,
             title = { Text("Новая комната", color = hero.foreground) },
             text = {
-                HeroInput(
-                    value = newGroupName,
-                    onValueChange = { newGroupName = it },
-                    placeholder = "Например, Поездка в горы",
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HeroInput(
+                        value = newGroupName,
+                        onValueChange = { newGroupName = it },
+                        placeholder = "Например, Поездка в горы",
+                    )
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ROOM_EMOJI_OPTIONS.forEach { em ->
+                            Surface(
+                                shape = CircleShape,
+                                color = if (newGroupName.trim().startsWith(em)) hero.primaryFlat else hero.content2,
+                                border = BorderStroke(1.dp, if (newGroupName.trim().startsWith(em)) hero.primary else hero.divider),
+                                onClick = { newGroupName = applyRoomEmojiPrefix(newGroupName, em) },
+                            ) {
+                                Text(text = em, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp))
+                            }
+                        }
+                    }
+                }
             },
             confirmButton = {
                 HeroButton(
@@ -1414,6 +1621,7 @@ private fun UnifiedTableParticipantsStrip(
     myMemberId: String?,
     onTogglePresence: (String) -> Unit,
     onEditMember: (MemberState) -> Unit,
+    onOpenRoulette: () -> Unit = {},
     onAddMemberClick: () -> Unit,
 ) {
     val hero = HeroTheme.colors
@@ -1433,25 +1641,55 @@ private fun UnifiedTableParticipantsStrip(
                 color = hero.foregroundMuted,
             )
             Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onAddMemberClick)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.PersonAdd,
-                    contentDescription = "Добавить друга",
-                    tint = hero.foreground,
-                    modifier = Modifier.size(15.dp),
-                )
-                Text(
-                    text = "Друг",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = hero.foreground,
-                )
+                if (members.size >= 2) {
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(hero.content1)
+                            .border(1.dp, hero.divider, CircleShape)
+                            .clickable(onClick = onOpenRoulette)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Casino,
+                            contentDescription = "Рулетка кто платит",
+                            tint = hero.foreground,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Рулетка",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = hero.foreground,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onAddMemberClick)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PersonAdd,
+                        contentDescription = "Добавить друга",
+                        tint = hero.foreground,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = "Друг",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = hero.foreground,
+                    )
+                }
             }
         }
 

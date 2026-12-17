@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Установка проверенных по подписи и SHA-256 обновлений APK через Nostr-релей -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Локальные уведомления о новых чеках и переводах от друзей -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Nearby Connections (BLE + Wi-Fi Direct, без интернета) -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -101,6 +103,31 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+
+        <!-- Виджет рабочего стола Android -->
+        <receiver
+            android:name=".widget.RazdeliWidgetProvider"
+            android:exported="true"
+            android:label="Весёлый перекус">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/razdeli_widget_info" />
+        </receiver>
+
+        <!-- Плитка «Скан чека» в шторке быстрых настроек Android -->
+        <service
+            android:name=".widget.QuickScanTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_tile_scan"
+            android:label="Скан чека"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>

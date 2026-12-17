@@ -45,7 +45,11 @@ sealed interface AppScreen {
     data object Onboarding : AppScreen
     data object Home : AppScreen
     data class ReceiptDetail(val receiptId: String) : AppScreen
-    data class AddReceipt(val startManual: Boolean = false, val editReceiptId: String? = null) : AppScreen
+    data class AddReceipt(
+        val startManual: Boolean = false,
+        val editReceiptId: String? = null,
+        val initialPaidByMemberId: String? = null,
+    ) : AppScreen
     data object Settle : AppScreen
     data object Settings : AppScreen
 }
@@ -133,6 +137,31 @@ class RazdeliAppViewModel(
     private val _pendingReceiptImageUris = MutableStateFlow<List<android.net.Uri>>(emptyList())
     val pendingReceiptImageUris: StateFlow<List<android.net.Uri>> = _pendingReceiptImageUris.asStateFlow()
 
+    private val _pendingQuickScan = MutableStateFlow(false)
+    val pendingQuickScan: StateFlow<Boolean> = _pendingQuickScan.asStateFlow()
+
+    fun requestQuickScanFromShortcut() {
+        if (repository.profile.value != null && repository.activeGroupState.value != null) {
+            _pendingQuickScan.value = true
+        }
+    }
+
+    fun consumePendingQuickScan() {
+        _pendingQuickScan.value = false
+    }
+
+    fun openFromNotification(groupId: String?, receiptId: String?, openSettle: Boolean) {
+        if (groupId != null) {
+            repository.selectGroup(groupId)
+        }
+        if (repository.profile.value == null || repository.activeGroupState.value == null) return
+        when {
+            !receiptId.isNullOrBlank() -> navigateTo(AppScreen.ReceiptDetail(receiptId), back = false)
+            openSettle -> navigateTo(AppScreen.Settle, back = false)
+            else -> navigateTo(AppScreen.Home, back = false)
+        }
+    }
+
     fun openSharedReceiptImage(uri: android.net.Uri) {
         openSharedReceiptImages(listOf(uri))
     }
@@ -209,6 +238,23 @@ class RazdeliAppViewModel(
     fun setHeroAccent(accent: HeroAccentPreset) = preferences.setHeroAccent(accent)
     fun setRoundTransfersTo10(enabled: Boolean) = preferences.setRoundTransfersTo10(enabled)
     fun setSmartHabitsEnabled(enabled: Boolean) = preferences.setSmartHabitsEnabled(enabled)
+    fun setNotificationsEnabled(enabled: Boolean) {
+        preferences.setNotificationsEnabled(enabled)
+        showToast(if (enabled) "Уведомления о чеках включены" else "Уведомления выключены")
+    }
+
+    fun toggleGroupArchived(groupId: String, archived: Boolean) {
+        preferences.toggleGroupArchived(groupId, archived)
+        if (archived && activeGroupState.value?.groupId == groupId) {
+            val nextActive = repository.groups.value.firstOrNull {
+                it.groupId != groupId && it.groupId !in preferences.settings.value.archivedGroupIds
+            }
+            if (nextActive != null) {
+                repository.selectGroup(nextActive.groupId)
+            }
+        }
+        showToast(if (archived) "Комната перенесена в архив" else "Комната возвращена из архива")
+    }
 
     fun checkForAppUpdates() {
         viewModelScope.launch {

@@ -48,6 +48,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.CallSplit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -165,6 +166,7 @@ fun ReceiptDetailScreen(
     onToggleAdjustmentMode: (adjustmentId: String) -> Unit,
     onOpenSyncHost: () -> Unit,
     onOpenSyncGuest: () -> Unit,
+    onOpenSettle: () -> Unit = {},
 ) {
     val hero = HeroTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1166,17 +1168,33 @@ fun ReceiptDetailScreen(
                         size = 44.dp,
                         iconSize = 19.dp,
                     )
-                    HeroButton(
-                        onClick = onBack,
-                        color = HeroColor.PRIMARY,
-                        variant = HeroButtonVariant.SOLID,
-                        shape = CircleShape,
-                        height = 44.dp,
-                        contentPadding = PaddingValues(horizontal = 20.dp),
-                    ) {
-                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Готово", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    val isCompleteReceipt = unassignedCount == 0 && receipt.items.isNotEmpty()
+                    if (isCompleteReceipt) {
+                        HeroButton(
+                            onClick = onOpenSettle,
+                            color = HeroColor.SUCCESS,
+                            variant = HeroButtonVariant.SOLID,
+                            shape = CircleShape,
+                            height = 44.dp,
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                        ) {
+                            Text("К расчёту", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(17.dp))
+                        }
+                    } else {
+                        HeroButton(
+                            onClick = onBack,
+                            color = HeroColor.PRIMARY,
+                            variant = HeroButtonVariant.SOLID,
+                            shape = CircleShape,
+                            height = 44.dp,
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Готово", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }

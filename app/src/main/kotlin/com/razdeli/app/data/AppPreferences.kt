@@ -20,6 +20,8 @@ data class AppSettings(
     val smartHabitsEnabled: Boolean = true,
     val relaySyncEnabled: Boolean = true,
     val lanSyncEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = true,
+    val archivedGroupIds: Set<String> = emptySet(),
     val relayUrls: List<String> = AppPreferences.DEFAULT_RELAYS,
 )
 
@@ -55,6 +57,8 @@ class AppPreferences(context: Context) {
             smartHabitsEnabled = prefs.getBoolean(KEY_SMART_HABITS, true),
             relaySyncEnabled = prefs.getBoolean(KEY_RELAY_SYNC_ENABLED, true),
             lanSyncEnabled = prefs.getBoolean(KEY_LAN_SYNC_ENABLED, true),
+            notificationsEnabled = prefs.getBoolean(KEY_NOTIFICATIONS_ENABLED, true),
+            archivedGroupIds = prefs.getStringSet(KEY_ARCHIVED_GROUPS, emptySet()).orEmpty().toSet(),
             relayUrls = relays,
         )
     }
@@ -92,6 +96,18 @@ class AppPreferences(context: Context) {
     fun setLanSyncEnabled(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LAN_SYNC_ENABLED, enabled).apply()
         _settings.value = _settings.value.copy(lanSyncEnabled = enabled)
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_NOTIFICATIONS_ENABLED, enabled).apply()
+        _settings.value = _settings.value.copy(notificationsEnabled = enabled)
+    }
+
+    fun toggleGroupArchived(groupId: String, archived: Boolean) {
+        val next = LinkedHashSet(_settings.value.archivedGroupIds)
+        if (archived) next.add(groupId) else next.remove(groupId)
+        prefs.edit().putStringSet(KEY_ARCHIVED_GROUPS, next).apply()
+        _settings.value = _settings.value.copy(archivedGroupIds = next)
     }
 
     fun setRelayUrls(urls: List<String>) {
@@ -154,6 +170,8 @@ class AppPreferences(context: Context) {
         private const val KEY_SMART_HABITS = "smart_habits"
         private const val KEY_RELAY_SYNC_ENABLED = "relay_sync_enabled"
         private const val KEY_LAN_SYNC_ENABLED = "lan_sync_enabled"
+        private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
+        private const val KEY_ARCHIVED_GROUPS = "archived_groups"
         private const val KEY_RELAY_URLS = "relay_urls"
         private const val KEY_LAST_RELAY_SYNC_MS = "last_relay_sync_ms"
         private const val KEY_RELAY_CURSOR_PREFIX = "relay_cursor_"

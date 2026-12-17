@@ -11,6 +11,8 @@ import androidx.work.WorkerParameters
 import com.razdeli.app.data.AppPreferences
 import com.razdeli.app.data.RazdeliDatabaseHelper
 import com.razdeli.app.data.RazdeliRepository
+import com.razdeli.app.widget.RazdeliWidgetProvider
+import com.razdeli.domain.crdt.GroupStateReducer
 import java.util.concurrent.TimeUnit
 
 /**
@@ -34,8 +36,35 @@ class BackgroundSyncWorker(
             if (repo.getAllGroupIds().isEmpty()) {
                 return Result.success()
             }
+            val myId = repo.profile.value?.memberId
+            val beforeReceipts = HashMap<String, Set<String>>()
+            val beforeSettlements = HashMap<String, Set<String>>()
+            for (gid in repo.getAllGroupIds()) {
+                val st = GroupStateReducer.reduce(gid, repo.getGroupEvents(gid))
+                beforeReceipts[gid] = st.receipts.keys.toSet()
+                beforeSettlements[gid] = st.settlements.keys.toSet()
+            }
+
             val relaySync = NostrRelaySyncManager(repo, prefs)
             val outcome = relaySync.syncAllNow()
+            if (outcome.importedEvents > 0) {
+                if (prefs.settings.value.notificationsEnabled) {
+                    for (gid in repo.getAllGroupIds()) {
+                        val st = GroupStateReducer.reduce(gid, repo.getGroupEvents(gid))
+                        val prevR = beforeReceipts[gid].orEmpty()
+                        val prevS = beforeSettlements[gid].orEmpty()
+                        st.receipts.values
+                            .filter { it.receiptId !in prevR && it.paidByMemberId != myId }
+                            .take(3)
+                            .forEach { SyncNotificationHelper.notifyNewReceipt(applicationContext, st, it) }
+                        st.settlements.values
+                            .filter { it.settlementId !in prevS && it.fromMemberId != myId }
+                            .take(3)
+                            .forEach { SyncNotificationHelper.notifyNewSettlement(applicationContext, st, it) }
+                    }
+                }
+                RazdeliWidgetProvider.requestUpdate(applicationContext)
+            }
             if (outcome.reachableRelays > 0 || outcome.totalRelays == 0) {
                 Result.success()
             } else {
@@ -55,13 +84,13 @@ class BackgroundSyncWorker(
             val constraints = Constraints.Builder()
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
-            val request = PeriodicWorkRequestBuilder<BackgroundSyncWorker>(2, TimeUnit.HOURS)
+            val request = PeriodicWorkRequestBuilder<BackgroundSyncWorker>(30, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniquePeriodicWork(
                     WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
+                    ExistingPeriodicWorkPolicy.UPDATE,
                     request,
                 )
         }

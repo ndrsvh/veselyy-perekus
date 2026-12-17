@@ -523,6 +523,70 @@ fun GroupAnalyticsSheet(
                 }
             }
 
+            // Разбивка бюджета по категориям (100% офлайн авто-категоризация)
+            if (analytics.categoryStats.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "По категориям",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = hero.foregroundMuted,
+                    )
+                    HeroCard(contentPadding = PaddingValues(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            analytics.categoryStats.forEach { catStat ->
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Text(text = catStat.category.emoji, fontSize = 16.sp)
+                                            Text(
+                                                text = catStat.category.label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = hero.foreground,
+                                            )
+                                            Text(
+                                                text = "${catStat.percent}%",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                                color = hero.foregroundMuted,
+                                            )
+                                        }
+                                        FormattedMoneyText(
+                                            minor = catStat.totalMinor,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = hero.foreground,
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp)
+                                            .clip(CircleShape)
+                                            .background(hero.content2),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth((catStat.percent / 100f).coerceIn(0.04f, 1f))
+                                                .height(6.dp)
+                                                .clip(CircleShape)
+                                                .background(hero.primary),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Сравнение участников (Наел vs Оплатил)
             if (analytics.memberStats.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

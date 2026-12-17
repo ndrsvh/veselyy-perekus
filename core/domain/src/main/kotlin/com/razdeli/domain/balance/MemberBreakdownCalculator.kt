@@ -60,6 +60,7 @@ data class GroupAnalyticsSummary(
     val memberStats: List<MemberSpendingStat>,
     val topReceipts: List<ReceiptState>,
     val duplicateCandidates: List<DuplicateMemberPair>,
+    val categoryStats: List<CategorySpendingStat> = emptyList(),
 )
 
 /**
@@ -177,6 +178,7 @@ object MemberBreakdownCalculator {
 
         val topReceipts = receipts.sortedByDescending { it.totalMinor }.take(5)
         val duplicates = findDuplicateMembers(state)
+        val categoryStats = ReceiptCategorizer.summarizeByCategory(receipts)
 
         return GroupAnalyticsSummary(
             totalBudgetMinor = totalBudget,
@@ -186,6 +188,7 @@ object MemberBreakdownCalculator {
             memberStats = stats,
             topReceipts = topReceipts,
             duplicateCandidates = duplicates,
+            categoryStats = categoryStats,
         )
     }
 

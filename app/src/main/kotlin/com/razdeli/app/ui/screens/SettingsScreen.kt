@@ -1,9 +1,11 @@
 package com.razdeli.app.ui.screens
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,6 +48,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.RoundedCorner
@@ -138,6 +141,7 @@ fun SettingsScreen(
     onSetSmartHabits: (Boolean) -> Unit,
     onSetRelaySyncEnabled: (Boolean) -> Unit = {},
     onSetLanSyncEnabled: (Boolean) -> Unit = {},
+    onSetNotificationsEnabled: (Boolean) -> Unit = {},
     onUpdateRelayUrls: (List<String>) -> Unit = {},
     onResetRelayUrls: () -> Unit = {},
     onSyncNow: () -> Unit = {},
@@ -153,6 +157,12 @@ fun SettingsScreen(
     var showProfileEditor by remember { mutableStateOf(false) }
     var showSbpEditor by remember { mutableStateOf(false) }
     var showRelaysDialog by remember { mutableStateOf(false) }
+
+    val notifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        onSetNotificationsEnabled(granted)
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -501,6 +511,26 @@ fun SettingsScreen(
                             checked = settings.lanSyncEnabled,
                             onCheckedChange = onSetLanSyncEnabled,
                             switchColor = HeroColor.SECONDARY,
+                        )
+                        HorizontalDivider(color = hero.divider, modifier = Modifier.padding(horizontal = 14.dp))
+
+                        HeroSettingsToggleRow(
+                            icon = Icons.Rounded.NotificationsActive,
+                            iconColor = hero.primary,
+                            iconBg = hero.primaryFlat,
+                            title = "Уведомления о чеках и переводах",
+                            subtitle = "Локальные пуши при фоновом синке от друзей",
+                            checked = settings.notificationsEnabled,
+                            onCheckedChange = { enable ->
+                                if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    !com.razdeli.app.sync.SyncNotificationHelper.hasPermission(context)
+                                ) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    onSetNotificationsEnabled(enable)
+                                }
+                            },
+                            switchColor = HeroColor.PRIMARY,
                         )
                         HorizontalDivider(color = hero.divider, modifier = Modifier.padding(horizontal = 14.dp))
 

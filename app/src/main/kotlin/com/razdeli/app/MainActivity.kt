@@ -167,6 +167,17 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.action == com.razdeli.app.sync.SyncNotificationHelper.ACTION_QUICK_SCAN) {
+            viewModel.requestQuickScanFromShortcut()
+            return
+        }
+        val notifGroupId = intent.getStringExtra(com.razdeli.app.sync.SyncNotificationHelper.EXTRA_OPEN_GROUP_ID)
+        val notifReceiptId = intent.getStringExtra(com.razdeli.app.sync.SyncNotificationHelper.EXTRA_OPEN_RECEIPT_ID)
+        val notifOpenSettle = intent.getBooleanExtra(com.razdeli.app.sync.SyncNotificationHelper.EXTRA_OPEN_SETTLE, false)
+        if (notifGroupId != null || notifReceiptId != null || notifOpenSettle) {
+            viewModel.openFromNotification(notifGroupId, notifReceiptId, notifOpenSettle)
+            return
+        }
         if (intent.action == Intent.ACTION_SEND_MULTIPLE && intent.type.orEmpty().startsWith("image/")) {
             val uris: List<Uri> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
@@ -228,7 +239,13 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
     val syncSheet by viewModel.syncSheet.collectAsState()
     val toast by viewModel.toast.collectAsState()
     val pendingReceiptImageUris by viewModel.pendingReceiptImageUris.collectAsState()
+    val pendingQuickScan by viewModel.pendingQuickScan.collectAsState()
     var showHomeCameraDialog by remember { mutableStateOf(false) }
+
+    // Автообновление виджета рабочего стола при любом изменении группы или баланса
+    LaunchedEffect(groupState?.groupId, balanceSummary) {
+        com.razdeli.app.widget.RazdeliWidgetProvider.requestUpdate(context)
+    }
 
     val homeDocScannerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
@@ -239,6 +256,35 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
             if (uris.isNotEmpty()) {
                 viewModel.openSharedReceiptImages(uris)
             }
+        }
+    }
+
+    fun launchSmartQuickScanner() {
+        val activity = context as? Activity
+        if (activity == null) {
+            showHomeCameraDialog = true
+        } else {
+            val opts = GmsDocumentScannerOptions.Builder()
+                .setGalleryImportAllowed(true)
+                .setPageLimit(5)
+                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                .build()
+            GmsDocumentScanning.getClient(opts)
+                .getStartScanIntent(activity)
+                .addOnSuccessListener { sender ->
+                    homeDocScannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
+                }
+                .addOnFailureListener {
+                    showHomeCameraDialog = true
+                }
+        }
+    }
+
+    LaunchedEffect(pendingQuickScan) {
+        if (pendingQuickScan) {
+            viewModel.consumePendingQuickScan()
+            launchSmartQuickScanner()
         }
     }
 
@@ -346,35 +392,21 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onCreateGroup = viewModel::createNewGroup,
                     onRenameGroup = viewModel::renameGroup,
                     onDeleteGroup = viewModel::deleteGroup,
+                    archivedGroupIds = settings.archivedGroupIds,
+                    onToggleGroupArchived = viewModel::toggleGroupArchived,
+                    onSyncNow = { viewModel.syncNow(forceFullPull = true) },
                     onJoinFriendRoom = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
                     onOpenReceipt = { id -> viewModel.navigateTo(AppScreen.ReceiptDetail(id), back = false) },
-                    onQuickScanCamera = {
-                        val activity = context as? Activity
-                        if (activity == null) {
-                            showHomeCameraDialog = true
-                        } else {
-                            val opts = GmsDocumentScannerOptions.Builder()
-                                .setGalleryImportAllowed(true)
-                                .setPageLimit(5)
-                                .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
-                                .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
-                                .build()
-                            GmsDocumentScanning.getClient(opts)
-                                .getStartScanIntent(activity)
-                                .addOnSuccessListener { sender ->
-                                    homeDocScannerLauncher.launch(IntentSenderRequest.Builder(sender).build())
-                                }
-                                .addOnFailureListener {
-                                    showHomeCameraDialog = true
-                                }
-                        }
-                    },
+                    onQuickScanCamera = ::launchSmartQuickScanner,
                     onQuickPickGallery = {
                         quickGalleryLauncher.launch(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
                     onOpenManualReceipt = { viewModel.navigateTo(AppScreen.AddReceipt(startManual = true), back = false) },
+                    onOpenManualReceiptForPayer = { winnerId ->
+                        viewModel.navigateTo(AppScreen.AddReceipt(startManual = false, initialPaidByMemberId = winnerId), back = false)
+                    },
                     onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
                     onOpenSync = { viewModel.openSyncSheet(SyncSheetTab.AUTO, SyncSheetRole.HOST) },
                     onAddMember = viewModel::addManualMember,
@@ -439,6 +471,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onToggleAdjustmentMode = { adjId -> viewModel.toggleAdjustmentMode(current.receiptId, adjId) },
                     onOpenSyncHost = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.HOST) },
                     onOpenSyncGuest = { viewModel.openSyncSheet(SyncSheetTab.NEARBY, SyncSheetRole.GUEST) },
+                    onOpenSettle = { viewModel.navigateTo(AppScreen.Settle, back = false) },
                 )
 
                 is AppScreen.AddReceipt -> AddReceiptScreen(
@@ -449,6 +482,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     localModelState = localModelState,
                     startManual = current.startManual,
                     editReceiptId = current.editReceiptId,
+                    initialPaidByMemberId = current.initialPaidByMemberId,
                     initialImageUris = pendingReceiptImageUris,
                     onConsumeInitialImages = viewModel::consumePendingReceiptImages,
                     onOpenAiSheet = viewModel::openAiSheet,
@@ -504,6 +538,7 @@ private fun RazdeliRoot(viewModel: RazdeliAppViewModel) {
                     onSetSmartHabits = viewModel::setSmartHabitsEnabled,
                     onSetRelaySyncEnabled = { enabled -> viewModel.setRelaySyncEnabled(context, enabled) },
                     onSetLanSyncEnabled = viewModel::setLanSyncEnabled,
+                    onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
                     onUpdateRelayUrls = viewModel::updateRelayUrls,
                     onResetRelayUrls = viewModel::resetRelayUrls,
                     onSyncNow = { viewModel.syncNow(forceFullPull = true) },

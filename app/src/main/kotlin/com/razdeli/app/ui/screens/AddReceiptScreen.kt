@@ -153,6 +153,7 @@ fun AddReceiptScreen(
     localModelState: LocalModelUiState,
     startManual: Boolean = false,
     editReceiptId: String? = null,
+    initialPaidByMemberId: String? = null,
     initialImageUris: List<Uri> = emptyList(),
     onConsumeInitialImages: () -> Unit = {},
     onOpenAiSheet: () -> Unit = {},
@@ -224,8 +225,13 @@ fun AddReceiptScreen(
     }
 
     var merchant by remember(editReceiptId) { mutableStateOf(editingReceipt?.merchantName.orEmpty()) }
-    var paidBy by remember(editReceiptId) {
-        mutableStateOf(editingReceipt?.paidByMemberId ?: myMemberId ?: members.firstOrNull()?.memberId.orEmpty())
+    var paidBy by remember(editReceiptId, initialPaidByMemberId) {
+        mutableStateOf(
+            editingReceipt?.paidByMemberId
+                ?: initialPaidByMemberId?.takeIf { id -> members.any { it.memberId == id } }
+                ?: myMemberId
+                ?: members.firstOrNull()?.memberId.orEmpty()
+        )
     }
     val lines = remember(editReceiptId) {
         mutableStateListOf<DraftLine>().apply {
